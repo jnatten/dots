@@ -23,6 +23,7 @@ import { reviewInit, reviewRender } from "./review.js";
 import { peekInit, peekRender } from "./peek.js";
 
 const LIST = 440;
+const ROW_TWO = 46;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 // Running sessions by what they need, as the agents list's priority sections.
 const URGENCY = [["blocked", "Needs you"], ["done", "Done"], ["working", "Working"], ["idle", "Idle"]];
@@ -47,15 +48,18 @@ async function sessionOf(pid, on) {
 
 // A running session as the agents list (jj-agents) leads its row: the words given in its
 // Description dialog (ctrl-a d, desc), else the agent's own title (own: Claude's /rename or
-// AI title), else what the terminal or the session calls itself (raw).
+// AI title), else what the terminal or the session calls itself (raw); with the agent's latest
+// update (update), as the sidebar's second line.
 function described(s) {
   const a = agents().find((a) => a.address === s.address);
   const text = a?.title ?? "";
   const live = text.replace(/^[^\p{L}\p{N}]+/u, "").trim();
   const path = /^[~/]/.test(text.replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const own = live && live !== a?.program?.name && !path && !live.includes("@") && live.toLowerCase() !== a?.program?.key ? live : null;
-  const desc = terminals().find((t) => t.address === s.address)?.labels?.["jj.description"]?.trim() || null;
-  return { ...s, desc, own, title: desc || own || s.raw, status: a?.status ?? s.status };
+  const term = terminals().find((t) => t.address === s.address);
+  const desc = term?.labels?.["jj.description"]?.trim() || null;
+  const update = (term?.report?.msg ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim() || null;
+  return { ...s, desc, own, update, title: desc || own || s.raw, status: a?.status ?? s.status };
 }
 
 // The Claude sessions running on every machine: ~/.claude/sessions/<pid>.json there describes
@@ -191,7 +195,7 @@ export default class Sessions extends View {
     // that has a word its title and folder don't, shown beside its title.
     const look = (s, session = true) => {
       if (!words.length) return s;
-      const plain = `${s.title} ${s.desc ?? ""} ${s.own ?? ""} ${s.where ?? ""} ${label(s.cwd)} ${s.cwd} ${s.machine ?? ""} ${s.prompt ?? ""}`.toLowerCase();
+      const plain = `${s.title} ${s.desc ?? ""} ${s.own ?? ""} ${s.update ?? ""} ${s.where ?? ""} ${label(s.cwd)} ${s.cwd} ${s.machine ?? ""} ${s.prompt ?? ""}`.toLowerCase();
       const more = session ? facts(s, items, tasks) : [];
       const all = `${plain} ${more.map((m) => m.search).join(" ")}`;
       if (!words.every((w) => all.includes(w))) return null;
@@ -346,9 +350,15 @@ export default class Sessions extends View {
           : kind === "space"
             ? h_flex().size(14).rounded(4).bg(s.color.startsWith("#") ? s.color : (MARK[s.color] ?? t[s.color])).items_center().justify_center().text_size(8.5).font_bold().text_color("#ffffff").child([...s.title][0]?.toUpperCase() ?? "?")
             : svg(ICON("clock")).size(13).text_color(t.dim);
+      const main = h_flex().flex_1().min_w(0).gap(6).items_center()
+        .child(div().min_w(0).truncate().text_color(t.foreground).child(s.title))
+        .when(kind === "open" && Boolean(s.desc && s.own && s.own !== s.desc), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.own)))
+        .when(["command", "running", "terminal"].includes(kind) && Boolean(s.where), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.where)))
+        .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? ""))));
+      const update = kind === "open" ? s.update : null;
       return h_flex()
         .id(`ss-${kind}-${s.id}`)
-        .h(32)
+        .h(update ? ROW_TWO : 32)
         .flex_none()
         .px(10)
         .gap(9)
@@ -359,11 +369,7 @@ export default class Sessions extends View {
         .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .on_click((e, cx) => this.go({ kind, s }, cx, e.modifiers.shift, e.modifiers.platform))
         .child(h_flex().w(14).flex_none().justify_center().child(icon))
-        .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-          .child(div().min_w(0).truncate().text_color(t.foreground).child(s.title))
-          .when(kind === "open" && Boolean(s.desc && s.own && s.own !== s.desc), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.own)))
-          .when(["command", "running", "terminal"].includes(kind) && Boolean(s.where), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.where)))
-          .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? "")))))
+        .child(update ? v_flex().flex_1().min_w(0).child(main.w_full()).child(div().truncate().text_size(11.5).text_color(t.dim).child(update)) : main)
         .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim).child(kind === "pr" ? s.ref : this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
         .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(kind === "open" ? s.status : kind === "pr" ? GH[s.it.state]?.label ?? "" : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at)));
     };
@@ -379,7 +385,7 @@ export default class Sessions extends View {
       }
     }
     const empty = items.length === 0 && !sections.some((s) => s.loading);
-    const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * 26 + items.length * 32);
+    const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * 26 + items.reduce((sum, it) => sum + (it.kind === "open" && it.s.update ? ROW_TWO : 32), 0));
     const past = selected?.s;
     const resuming = past && [this.goneOf(past) ? this.goneHint(past, "↵", "⇧↵") : `↵ resume${past.machine ? ` on ${past.machine}` : ""}`, past.machine && "⌘↵ bring here"].filter(Boolean).join(" · ");
     const hint = this.busy ? "resuming…" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");

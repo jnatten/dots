@@ -49,7 +49,9 @@ branches, PRs and issues. `scan.mjs` reads each transcript once in full and then
 added (cached in `~/.cache/herdr-jj-sessions.json` on each machine): branches from the jj bookmarks
 Claude pushed or set (`gitBranch` is `HEAD` in a jj repo), PRs, issues and Trello cards from the
 links in your prompts, Claude's replies and its tool calls (not tool output). The session's links in
-`shared("tasks.sessions")` count too, with their titles from `shared("github")`. ⌃space previews the
+`shared("tasks.sessions")` count too, with their titles from `shared("github")`. A running session with
+a latest update (its terminal's `report.msg`, the sidebar's second line) shows it under its title,
+and it's searched too. ⌃space previews the
 selected session: `peek.js`, a jj-sessions dialog `{ peek, query, parent }` over the search, fed by
 `peek.mjs` run on the machine the session ran on.
 
