@@ -36,6 +36,8 @@ const DESCRIBE = {
   "jj-tabs.wait": [CLAUDE, "Move the space into or out of Waiting"],
 
   "space.new": [SPACES, "New space"],
+  "jj-spaces.fold-all": [SPACES, "Fold every space, tab and agent in the sidebar"],
+  "jj-spaces.unfold-all": [SPACES, "Unfold everything in the sidebar, folders too"],
   "space.rename": [SPACES, "Rename the space"],
   "space.close": [SPACES, "Close the space and end its terminals (asks first)"],
   "jj-tabs.space-next": [SPACES, "Next space, as the sidebar lists them"],

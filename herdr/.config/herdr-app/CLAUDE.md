@@ -82,7 +82,12 @@ pref "tree", `mods/jj-spaces/agent-tree.js`): the spaces sidebar draws them, hid
 list's block (`layout.hide`, back on the narrow rail) and sets the agent order. Both draw an agent
 with `mods/jj-agents/parts.js`; `mods/jj-spaces/agent-parts.js` is a copy, since Herdr won't load
 a module from outside a mod's folder, symlinked or not: change `parts.js`, then copy it over.
-ctrl-a d is `jj-spaces.describe` so it works with the agents block hidden.
+ctrl-a d is `jj-spaces.describe` so it works with the agents block hidden. In the tree a space, a
+tab header and an agent with sub-agents fold (`mods/jj-spaces/fold.js`, `shared("tree.folded")` in
+this Mac's `jj-state.json`): hovered, the row shows an arrow in place (a space's instead of its
+monitor icon, the others' instead of their elbow's tick), and folded it says how many rows it hides
+("+3"). A folded space's or tab's agents keep their place in the agent order. ctrl-a z folds every
+space, tab and agent; ctrl-a Z unfolds everything, folders too.
 
 ctrl-a r opens jj-sessions' review dialog (`mods/jj-sessions/review.js`): paste a PR URL or name a
 PR (#123), branch or revision, and Claude starts in a new worktree and space on it, with

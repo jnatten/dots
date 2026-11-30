@@ -3,13 +3,15 @@
 // block (jj-agents) is hidden meanwhile, except on the rail, and the agent order next/prev
 // go by is this tree's. Drawn with jj-agents' own pieces (agent-parts.js, a copy of its parts.js).
 // Its Tabs pref puts a space's agents and terminals under a header per tab: always, or when
-// they're in more than one ("several").
+// they're in more than one ("several"). A space, a tab header and an agent with sub-agents fold
+// (fold.js); a folded space's or tab's agents keep their place in the agent order.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, focused, run, setAgentOrder, shared, setShared } from "herdr";
 import { activity, clean, describe, duration, icon, machineIcon, menu, pref as agentPref, since, statusMark, subRow, subTree, telling, trackChanges, treeLines } from "./agent-parts.js";
 import { terminalRows } from "./commands.js";
+import { foldArrow, foldCount, hoverOn, isFolded, toggleFold } from "./fold.js";
 
 // What every space's agents are drawn from, read once per render.
 export function treeContext() {
@@ -48,6 +50,10 @@ export function publishOrder(ctx) {
 // their lines and machine icons in `tint` (the space's folder's color).
 export function spaceRows(view, w, t, ctx, terms, now, tabs, tint) {
   const members = ctx?.by.get(w.id) ?? [];
+  if (isFolded(`space:${w.id}`)) {
+    for (const a of members) ctx?.order.push(a.address);
+    return [];
+  }
   const groups = (w.tabs ?? [])
     .map((tab) => ({ tab, agents: members.filter((a) => a.tab === tab.id), terms: terms.filter((x) => x.p.tab === tab.id) }))
     .filter((g) => g.agents.length || g.terms.length);
@@ -57,13 +63,29 @@ export function spaceRows(view, w, t, ctx, terms, now, tabs, tint) {
   return groups.flatMap((g, i) => {
     const last = i === groups.length - 1;
     const lead = [last ? "" : "│"];
-    return [tabRow(w, g.tab, last, t, tint), ...(ctx ? agentRows(view, g.agents, t, ctx, g.terms.length, lead, tint) : []), ...terminalRows(g.terms, t, now, lead, tint)];
+    const shut = isFolded(`tab:${g.tab.id}`);
+    const head = tabRow(view, w, g.tab, last, t, tint, shut ? g.agents.length + g.terms.length : 0);
+    if (shut) {
+      for (const a of g.agents) ctx?.order.push(a.address);
+      return [head];
+    }
+    return [head, ...(ctx ? agentRows(view, g.agents, t, ctx, g.terms.length, lead, tint) : []), ...terminalRows(g.terms, t, now, lead, tint)];
   });
 }
 
+// The row's lines; while it's hovered, the arrow (foldArrow) in place of its own elbow's tick.
+function linesFor(t, lines, height, tint, mid, arrow) {
+  if (!arrow) return treeLines(t, lines, height, tint, mid);
+  const last = lines[lines.length - 1];
+  const boxes = treeLines(t, [...lines.slice(0, -1), last === "└" ? "╵" : "│"], height, tint, mid);
+  const box = boxes.pop();
+  return [...boxes, box.relative().child(arrow.absolute().left(1).top(mid - 2).size(12))];
+}
+
 // A tab's header in the tree: its name, else its automatic one (names.js), else "Tab 2"; brighter
-// when it's the space's shown tab; a click shows it.
-function tabRow(w, tab, last, t, tint) {
+// when it's the space's shown tab; a click shows it. `hidden`: how many rows it folds away.
+function tabRow(view, w, tab, last, t, tint, hidden) {
+  const key = `tab:${tab.id}`;
   return h_flex()
     .id(`tree-tab-${tab.id}`)
     .pl(16)
@@ -76,12 +98,14 @@ function tabRow(w, tab, last, t, tint) {
     .text_color(tab.active ? t.muted : t.dim)
     .cursor_pointer()
     .hover((s) => s.bg(t.hover))
+    .on_hover(hoverOn(view, key))
     .on_click(() => {
       run("space.select", { id: w.id });
       run("tab.select", { id: tab.id });
     })
-    .children(treeLines(t, [last ? "└" : "├"], 20, tint))
-    .child(div().flex_1().min_w(0).truncate().child(tab.named ? tab.name : (shared("names")?.tabs?.[tab.id] ?? `Tab ${tab.index}`)));
+    .children(linesFor(t, [last ? "└" : "├"], 20, tint, 10, view.hoverRow === key ? foldArrow(key, tint ?? t.muted) : null))
+    .child(div().flex_1().min_w(0).truncate().child(tab.named ? tab.name : (shared("names")?.tabs?.[tab.id] ?? `Tab ${tab.index}`)))
+    .when(hidden > 0, (el) => el.child(foldCount(hidden, t)));
 }
 
 // Agents hanging off the space's avatar (or a tab's header, `lead` in); a click on an agent's icon
@@ -93,7 +117,7 @@ function agentRows(view, members, t, ctx, after = 0, lead = [], tint = null) {
     const last = i === members.length - 1 && !after;
     const subs = subTree(ctx.all, a.address).map((s) => ({ ...s, lines: [...lead, last ? "" : "│", ...s.lines] }));
     const row = agentRow(view, a, [...lead, last ? "└" : "├"], subs, t, ctx, pl, tint);
-    if (view.agentFolded.has(a.address)) return [row];
+    if (isFolded(`agent:${a.address}`)) return [row];
     return [row, ...subs.map((s) => subRow(t, s, { shown: ctx.shown, compact: true, listed: ctx.listed, pl, tint }))];
   });
 }
@@ -110,12 +134,13 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint) {
   const idle = a.status === "idle" && !a.focused;
   const when = since(a);
   const act = activity(t, a, term?.labels);
-  const folded = view.agentFolded.has(a.address);
+  const key = `agent:${a.address}`;
+  const folded = isFolded(key);
   const machine = agentPref("machine") === "name" && a.address.includes("/") ? a.address.split("/")[0] : null;
   const pic = agentPref("icon") === "hidden" ? null : icon(a.program, 14, t.foreground);
   const toggle = (_e, cx) => {
     cx.stop_propagation();
-    folded ? view.agentFolded.delete(a.address) : view.agentFolded.add(a.address);
+    toggleFold(key);
     cx.notify();
   };
   const head = h_flex().h(20).gap(6).items_center()
@@ -141,7 +166,8 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint) {
     .hover((s) => s.bg(t.hover))
     .on_click(() => run("pane.focus", { pane: a.pane }))
     .on_mouse_down("right", () => menu(a))
-    .children(treeLines(t, lines, under ? 39 : 26, tint, under ? 10 : 13))
+    .when(subs.length > 0, (el) => el.on_hover(hoverOn(view, key)))
+    .children(linesFor(t, lines, under ? 39 : 26, tint, under ? 10 : 13, subs.length > 0 && view.hoverRow === key ? foldArrow(key, tint ?? t.muted) : null))
     .when(Boolean(pic), (el) => el.child(h_flex().id(`tree-icon-${a.address}`).flex_none().h(20).mr(8).items_center().when(Boolean(under), (el) => el.self_start())
       .when(subs.length > 0, (el) => el.on_click(toggle))
       .child(pic)))

@@ -76,8 +76,8 @@ export function subTree(all, addr, lead = []) {
   });
 }
 
-// "├", "└", "│" or "" per level, square elbows at `mid` in a row `height` tall, reaching 4 above
-// it into the row before; "├" and "│" run on to the row below. `tint` colors them, laid solid
+// "├", "└", "│", "╵" (a "└" without its tick) or "" per level, square elbows at `mid` in a row
+// `height` tall, reaching 4 above it into the row before; "├" and "│" run on to the row below. `tint` colors them, laid solid
 // over the sidebar's background so where rows' lines overlap doesn't show.
 const rgb = (c) => {
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c ?? "");
@@ -95,6 +95,7 @@ export const treeLines = (t, lines, height = 26, tint, mid = height / 2) => line
   if (l === "└") return box.child(elbow);
   if (l === "├") return box.child(elbow).child(line(div().h(height - mid)));
   if (l === "│") return box.child(line(div().h(height + 4)));
+  if (l === "╵") return box.child(line(div().h(mid + 4)));
   return box.h(height + 4);
 });
 

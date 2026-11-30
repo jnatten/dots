@@ -81,6 +81,8 @@
     "ctrl-a shift-h": "jj-tabs.wait",
     "ctrl-a shift-g": "jj-spaces.link-space",
     "ctrl-a k": "mod.open:jj-scroll",
+    "ctrl-a z": "jj-spaces.fold-all",
+    "ctrl-a shift-z": "jj-spaces.unfold-all",
     "ctrl-a ?": "mod.open:jj-help",
     "cmd-/": "mod.open:jj-help",
     "cmd-shift-/": "mod.open:jj-help",
