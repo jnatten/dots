@@ -4,7 +4,7 @@
 // Board tab, as its columns. Each item shows how many Claude
 // sessions, PRs, issues and cards it's linked to: GitHub's own links, the cards and PRs in
 // descriptions (both ways), and the other links of the sessions that had it.
-// hjkl moves (in the lists ^D/^U half a page, ^J/^K five); ↵ picks one of its sessions or
+// hjkl and ^N/^P move (in the lists ^D/^U half a page, ^J/^K five); ↵ picks one of its sessions or
 // starts one in its repo (jj-sessions' tasks list for that item), ⌃↵ opens
 // it, ⌥↵ lists what it's linked to, space previews it (preview.js). What was fetched is kept for the next opening.
 // A jj-spaces overlay with props { board: true }.
@@ -22,6 +22,9 @@ const FRESH = 2 * 60000;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"];
 const PR_ROW = 46;
+// A list at least this wide shows each PR on one line, its status in a column of its own.
+const WIDE = 1100;
+const MAX_WIDTH = 1600;
 // Trello's label colors, each shade by its hue.
 const TRELLO = { green: "#4bce97", yellow: "#f5cd47", orange: "#fea362", red: "#f87168", purple: "#9f8fef", blue: "#579dff", sky: "#6cc3e0", lime: "#94c748", pink: "#e774bb", black: "#8590a2" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -346,8 +349,8 @@ function pickerKey(view, e, cx) {
   const rows = linkedRows(view, view.picker.it.url);
   const m = e.modifiers;
   if (e.key === "space") preview(view, rows[view.picker.at]?.it);
-  else if (e.key === "j" || e.key === "down") view.picker.at = Math.min(rows.length - 1, view.picker.at + 1);
-  else if (e.key === "k" || e.key === "up") view.picker.at = Math.max(0, view.picker.at - 1);
+  else if (e.key === "j" || e.key === "down" || (m.control && e.key === "n")) view.picker.at = Math.min(rows.length - 1, view.picker.at + 1);
+  else if (e.key === "k" || e.key === "up" || (m.control && e.key === "p")) view.picker.at = Math.max(0, view.picker.at - 1);
   else if (e.key === "enter") {
     const row = rows[view.picker.at];
     if (!row) return true;
@@ -375,8 +378,9 @@ function key(view, e, cx) {
     else sessions(view, it);
     return true;
   }
+  if (m.control && !m.alt && !m.platform && (e.key === "n" || e.key === "p")) return move(view, e.key === "n" ? "down" : "up"), true;
   if (m.control && !m.alt && !m.platform && view.model.tab.list) {
-    const half = Math.max(1, Math.floor((view.listHeight ?? 340) / 2 / (view.model.tab.id === "prs" ? PR_ROW : 34)));
+    const half = Math.max(1, Math.floor((view.listHeight ?? 340) / 2 / (view.model.tab.id === "prs" && !wideOf(view) ? PR_ROW : 34)));
     const by = { d: half, u: half, j: 5, k: 5 }[e.key];
     if (by) return move(view, e.key === "d" || e.key === "j" ? "down" : "up", by), true;
   }
@@ -444,32 +448,39 @@ function rowBase(id, on, t) {
     .when(!on, (el) => el.hover((s) => s.bg(t.hover)));
 }
 
-// As the sidebar's tracked PRs (pr-status.js), its details the sidebar's when it tracks it.
-function prRow(view, p, i, on, t, con) {
+const wideOf = (view) => (view.listWidth ?? 0) >= WIDE;
+
+// As the sidebar's tracked PRs (pr-status.js), its details the sidebar's when it tracks it: on
+// one line when the list is wide, else two.
+function prRow(view, p, i, on, t, con, wide) {
   const info = ended(p) ? null : shared("prs.info")?.[p.url] ?? (p.synthetic ? null : boardInfo(p));
   const st = statusOf(p, info, t);
-  return v_flex()
+  const icon = h_flex().w(14).flex_none().justify_center().child(stateMark(p, t, 13));
+  const ref = div().w(150).flex_none().truncate().text_size(11.5).text_color(t.dim).child(`${p.repo.split("/").pop()}#${p.number}`);
+  const title = div().flex_1().min_w(0).truncate().text_color(ended(p) || p.state === "draft" ? t.muted : t.foreground).child(p.title);
+  const status = h_flex().gap(8).items_center().overflow_hidden().text_size(11).text_color(t.dim).children(st.chips);
+  const agent = connectedMark(t, con.live.get(p.url) ?? [], con.past.get(p.url) ?? 0);
+  const author = div().flex_none().max_w(130).truncate().text_size(11.5).text_color(t.dim).child(p.mine ? "you" : p.author ?? "");
+  const age = div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(p.updated ? ago(p.updated) : "");
+  const row = (wide ? h_flex().h(34).gap(10).items_center() : v_flex().h(PR_ROW).justify_center())
     .id(`pr-${p.url}`)
-    .h(PR_ROW)
     .flex_none()
     .px(10)
-    .justify_center()
     .rounded(7)
     .cursor_pointer()
     .when(on, (el) => el.bg(t.selected))
     .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
     .tooltip(st.tip)
-    .on_click((e, cx) => select(view, "prs", { url: p.url, i }, e, cx, p))
-    .child(h_flex().h(20).gap(10).items_center()
-      .child(h_flex().w(14).flex_none().justify_center().child(stateMark(p, t, 13)))
-      .child(div().w(150).flex_none().truncate().text_size(11.5).text_color(t.dim).child(`${p.repo.split("/").pop()}#${p.number}`))
-      .child(div().flex_1().min_w(0).truncate().text_color(ended(p) || p.state === "draft" ? t.muted : t.foreground).child(p.title))
-      .child(connectedMark(t, con.live.get(p.url) ?? [], con.past.get(p.url) ?? 0))
-      .child(div().flex_none().max_w(130).truncate().text_size(11.5).text_color(t.dim).child(p.mine ? "you" : p.author ?? ""))
-      .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(p.updated ? ago(p.updated) : "")))
-    .child(h_flex().h(18).pl(24).gap(8).items_center().text_size(11).text_color(t.dim)
-      .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden().children(st.chips))
-      .child(counts(p.url, view, t)));
+    .on_click((e, cx) => select(view, "prs", { url: p.url, i }, e, cx, p));
+  if (wide)
+    return row.child(icon).child(ref).child(title).child(status.w(250).flex_none())
+      .child(h_flex().w(120).flex_none().justify_end().child(counts(p.url, view, t)))
+      .child(h_flex().w(36).flex_none().justify_center().child(agent))
+      .child(author.w(110).flex().justify_end())
+      .child(age);
+  return row
+    .child(h_flex().h(20).gap(10).items_center().child(icon).child(ref).child(title).child(agent).child(author).child(age))
+    .child(h_flex().h(18).pl(24).gap(8).items_center().text_size(11).text_color(t.dim).child(status.flex_1().min_w(0)).child(counts(p.url, view, t)));
 }
 
 function issueRow(view, it, i, on, t, dark, login) {
@@ -494,13 +505,14 @@ function listBody(view, t, dark) {
   const childOf = [];
   const login = memory.data[tab.id]?.login ?? "";
   const con = tab.id === "prs" ? connections() : null;
+  const wide = wideOf(view);
   let n = 0;
   for (const sec of sections) {
     children.push(h_flex().h(28).px(10).pt(8).flex_none().items_center().text_size(11).text_color(t.dim).child(`${sec.name} · ${sec.items.length}`));
     for (const it of sec.items) {
       childOf[n] = children.length;
       const on = n === view.model.at;
-      children.push(tab.id === "prs" ? prRow(view, it, n, on, t, con) : issueRow(view, it, n, on, t, dark, login));
+      children.push(tab.id === "prs" ? prRow(view, it, n, on, t, con, wide) : issueRow(view, it, n, on, t, dark, login));
       n++;
     }
   }
@@ -510,7 +522,12 @@ function listBody(view, t, dark) {
     : tab.id === "prs" ? "No open PRs." : "No open issues.";
   return v_flex()
     .id(`list-${tab.id}`)
-    .on_size_change((size) => (view.listHeight = size.height))
+    .on_size_change((size, cx) => {
+      const was = wideOf(view);
+      view.listHeight = size.height;
+      view.listWidth = size.width;
+      if (wideOf(view) !== was) cx.notify();
+    })
     .flex_1()
     .min_h(0)
     .overflow_y_scrollbar()
@@ -683,26 +700,24 @@ export function boardRender(view) {
     gh?.partial ? "Some repos couldn't be asked." : "",
   ].filter(Boolean);
   const site = tab.list ? "GitHub" : "Trello";
-  const hint = view.picker ? "" : ["hjkl move", tab.list && "^D ^U half page", tab.list && "^J ^K 5 rows", "space preview", "↵ sessions", `⌃↵ open on ${site}`, "⌥↵ linked", tab.id === "prs" && "t track", !tab.list && (boardSettings().hideEmpty ? "e show empty" : "e hide empty"), "tab next", "r refresh", "esc close"].filter(Boolean).join(" · ");
-  return v_flex()
-    .id("board")
-    .key_context("JjBoard")
-    .on_action("jj_board_next", (_e, cx) => { nextTab(view, 1); cx.notify(); })
-    .on_action("jj_board_prev", (_e, cx) => { nextTab(view, -1); cx.notify(); })
-    .on_action("jj_board_escape", (_e, cx) => { escape(view); cx.notify(); })
+  const hint = view.picker ? "" : ["hjkl ^N ^P move", tab.list && "^D ^U half page", tab.list && "^J ^K 5 rows", "space preview", "↵ sessions", `⌃↵ open on ${site}`, "⌥↵ linked", tab.id === "prs" && "t track", !tab.list && (boardSettings().hideEmpty ? "e show empty" : "e hide empty"), "tab next", "r refresh", "esc close"].filter(Boolean).join(" · ");
+  // Its own card (opened without Herdr's frame), no wider than MAX_WIDTH in a wide window; a
+  // click beside it closes it, as beside a framed dialog.
+  const card = v_flex()
+    .id("board-card")
     .relative()
-    .track_focus(view.handle)
-    .on_key_down((e, cx) => {
-      if (!key(view, e, cx)) return;
-      cx.stop_propagation();
-      cx.notify();
-    })
     .size_full()
+    .max_w(MAX_WIDTH)
     .min_h(0)
     .p(16)
     .gap(10)
+    .rounded(10)
+    .border_1()
+    .border_color(t.border)
+    .shadow_lg()
     .bg(t.popover)
     .text_size(13)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .child(h_flex().flex_none().gap(4).items_center()
       .child(h_flex().flex_1().min_w(0).gap(4).items_center().overflow_hidden().children(tabs.map(tabEl)))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(status)))
@@ -711,4 +726,21 @@ export function boardRender(view) {
       .child(div().flex_1().min_w(0).truncate().text_color(view.note ? t.muted : t.dim).child(notes.join(" · ")))
       .child(div().flex_none().child(hint)))
     .when(Boolean(view.picker), (el) => el.child(pickerPanel(view, t, dark)));
+  return h_flex()
+    .id("board")
+    .key_context("JjBoard")
+    .on_action("jj_board_next", (_e, cx) => { nextTab(view, 1); cx.notify(); })
+    .on_action("jj_board_prev", (_e, cx) => { nextTab(view, -1); cx.notify(); })
+    .on_action("jj_board_escape", (_e, cx) => { escape(view); cx.notify(); })
+    .track_focus(view.handle)
+    .on_key_down((e, cx) => {
+      if (!key(view, e, cx)) return;
+      cx.stop_propagation();
+      cx.notify();
+    })
+    .size_full()
+    .min_h(0)
+    .justify_center()
+    .on_mouse_down("left", () => closeOverlay(props().overlay))
+    .child(card);
 }

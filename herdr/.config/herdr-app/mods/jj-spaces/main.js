@@ -140,7 +140,7 @@ export function tone(t, status) {
 }
 
 function openBoard() {
-  openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.92, height: 0.88, props: { board: true } });
+  openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.92, height: 0.88, props: { board: true } });
 }
 
 // The link dialog for a space, or for one of its agents.

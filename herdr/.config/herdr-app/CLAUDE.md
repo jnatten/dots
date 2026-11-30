@@ -144,7 +144,9 @@ notification's `last_read_at` (`fetchUnread`), while it's unread. The sidebar as
 (`detailsDue`) for a new PR or new news at once, and every two minutes while the window is in front,
 and shares it as `shared("prs.info")`. The board's PR rows are drawn the same way (`pr-status.js`):
 tracked ones from `prs.info`, the rest from what `fetchPrs` asks for (with the comments' times only
-for those with unread news).
+for those with unread news). In a list at least 1100 px wide each takes one line, its status in a
+column of its own. The board opens without Herdr's frame (`frame: "none"`) and draws its own card,
+at most 1600 px wide, so a fullscreen window doesn't stretch it.
 They're pinned under the spaces list (folded in `prs.open`, this Mac's
 `jj-state.json`), first on the board's PR tab as "Tracked" (`fetchPrs` asks for the ones outside its
 repos too), and a section in the session search after Waiting. A click on one, ↵ on the board or in
