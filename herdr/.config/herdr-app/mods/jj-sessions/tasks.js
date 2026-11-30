@@ -45,6 +45,7 @@ function guess(url) {
 }
 
 const refOf = (it) => (it.kind === "trello" ? it.repo || "Trello" : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
+const site = (it) => (it.kind === "trello" ? "Trello" : "GitHub");
 
 // Every session with links: those jj-tasks kept, and the running ones as they are now.
 function sessionsNow() {
@@ -188,6 +189,7 @@ function connected(url, items, words) {
     { name: "Agents", rows: rows([...sessions.filter((s) => s.running), ...others]) },
     { name: "History", rows: rows(sessions.filter((s) => !s.running)) },
     { name: "New session", rows: newRows(words) },
+    { name: site(task.it), rows: has(`open on ${site(task.it)} ${refOf(task.it)} ${task.it.title ?? ""}`) ? [{ kind: "page", task }] : [] },
   ].filter((sec) => sec.rows.length);
 }
 
@@ -242,6 +244,7 @@ function go(view, row, cx, here = false, bringIt = false) {
     done();
     return run("space.select", { id: row.w.id });
   }
+  if (row.kind === "page") return openPage(row.task, cx);
   const s = row.s;
   if (s.running) {
     done();
@@ -264,6 +267,16 @@ function forgetLink(row) {
   setShared("tasks.forget.ask", [...(shared("tasks.forget.ask") ?? []), { id, url: row.task.url }]);
 }
 
+// ↵ on the page row: the task on GitHub or Trello, its news read (jj-spaces keeps that).
+function openPage(task, cx) {
+  const it = task.it;
+  const key = it.kind === "pr" && it.repo && it.number ? `${it.repo}#${it.number}`.toLowerCase() : null;
+  const news = key && shared("github")?.unread?.[key];
+  if (news) setShared("github.read.ask", [...(shared("github.read.ask") ?? []), { key, at: news.at }]);
+  hide();
+  cx.spawn(async () => { await exec("open", [task.url]).catch(() => null); });
+}
+
 // ⌃space: Quick Look at the row's task (jj-spaces' preview, over this list).
 function preview(row) {
   const url = row?.task?.url ?? props()?.url;
@@ -277,6 +290,7 @@ function hintOf(view, row) {
   if (!row) return "";
   if (row.kind === "task") return "↵ open";
   if (row.kind === "space") return "↵ go to";
+  if (row.kind === "page") return `↵ open on ${site(row.task.it)}`;
   if (row.kind === "new") return `↵ start${row.branch ? ` on ${row.branch}` : ""}`;
   const s = row.s;
   if (s.running) return "↵ go to";
@@ -323,6 +337,14 @@ export function taskRender(view, t) {
       .child(div().flex_none().max_w(260).truncate().text_size(11.5).text_color(t.dim).child(where))
       .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(r.worktree ? "worktree" : "checkout"));
   };
+  const pageRow = (r, i, row) => {
+    const { it } = r.task;
+    const s = GH[it.state];
+    return line(`tk-page-${r.task.url}`, i, row)
+      .child(h_flex().w(14).flex_none().justify_center().child(svg(s?.icon ?? FALLBACK[it.kind] ?? FALLBACK.pr).size(13).text_color(s ? s.color[dark ? 1 : 0] : t.dim)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`Open ${refOf(it)} on ${site(it)}`))
+      .child(h_flex().flex_none().justify_end().text_size(11).text_color(s ? s.color[dark ? 1 : 0] : t.dim).child(s?.label ?? ""));
+  };
   const spaceRow = (r, i, row) =>
     line(`tk-space-${r.w.id}`, i, row)
       .child(h_flex().w(14).flex_none().justify_center().child(svg(ICON("layers")).size(12).text_color(t.dim)))
@@ -342,14 +364,14 @@ export function taskRender(view, t) {
   const children = [];
   view.childOf = [];
   let n = 0;
-  if (only && !secs.some((sec) => sec.name !== "New session"))
+  if (only && !secs.some((sec) => sec.rows.some((r) => r.kind === "session" || r.kind === "space")))
     children.push(div().px(10).pt(6).pb(4).text_size(12).text_color(t.dim).child(view.text.trim() ? "Nothing matching has it." : "No space, agent or session has had this yet."));
   for (const sec of secs) {
-    const head = !only ? `${sec.name} · ${sec.rows.filter((r) => r.kind === "task").length}` : sec.name === "New session" ? sec.name : `${sec.name} · ${sec.rows.length}`;
+    const head = !only ? `${sec.name} · ${sec.rows.filter((r) => r.kind === "task").length}` : sec.rows[0]?.kind === "new" || sec.rows[0]?.kind === "page" ? sec.name : `${sec.name} · ${sec.rows.length}`;
     children.push(h_flex().h(26).px(10).pt(6).flex_none().items_center().text_size(11).text_color(t.dim).child(head));
     for (const row of sec.rows) {
       view.childOf[n] = children.length;
-      children.push(row.kind === "task" ? taskRow(row.task, n, row) : row.kind === "new" ? newRow(row, n, row) : row.kind === "space" ? spaceRow(row, n, row) : sessionRow(row.task, row.s, n, row));
+      children.push(row.kind === "task" ? taskRow(row.task, n, row) : row.kind === "new" ? newRow(row, n, row) : row.kind === "space" ? spaceRow(row, n, row) : row.kind === "page" ? pageRow(row, n, row) : sessionRow(row.task, row.s, n, row));
       n++;
     }
   }

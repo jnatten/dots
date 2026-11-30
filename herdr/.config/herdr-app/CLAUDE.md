@@ -163,7 +163,7 @@ They're pinned under the spaces list (folded in `prs.open`, this Mac's
 repos too), and a section in the session search after Waiting. A click on one, ↵ on the board or in
 the search opens the tasks list for it, which lists what it's connected to: the spaces whose links
 have it (`shared("github").shown.spaces`), the live agents (Claude's and others') and the ended
-sessions, then new ones to start.
+sessions, then new ones to start, and last a row that opens the PR on GitHub (a card in Trello).
 
 ## Working on mods
 
