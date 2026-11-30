@@ -15,9 +15,9 @@
 // shared("github.links") and shared("github.agent-links").
 // It also finds the GitHub repos in its folders (shared("board.repos")) and where they and
 // its spaces' repos are (shared("board.places")), and, once Trello is connected, the Trello
-// boards there are (shared("trello.boards")), for the board (ctrl-a T, board.js) and the
+// boards there are (shared("trello.boards")), for the board (ctrl-a t, board.js) and the
 // spacing dialog's Board tab; and links the sessions the board starts to their item.
-// ctrl-a t opens and closes the tasks list (jj-sessions' tasks.js) from here, and ctrl-a d
+// ctrl-a T opens and closes the tasks list (jj-sessions' tasks.js) from here, and ctrl-a d
 // an agent's Description dialog (jj-agents').
 // The server button beside + hides other machines' spaces but the shown one, and their
 // machines, in every window on this Mac (shared("spaces.hide-remote"), in jj-state.json).
@@ -207,7 +207,7 @@ export default class Spaces extends View {
     this.agentFolded = new Set(); // agents whose sub-agents the tree folds
     commandsInit(this);
     trackedInit(this);
-    // The open board (shared("board.open"), which ctrl-a T closes) from a previous run is gone;
+    // The open board (shared("board.open"), which ctrl-a t closes) from a previous run is gone;
     // one still open through a reload says so again (board.js).
     setShared("board.open", null);
     setShared("tasks.open", null);

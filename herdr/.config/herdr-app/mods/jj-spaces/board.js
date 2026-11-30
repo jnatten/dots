@@ -1,4 +1,4 @@
-// The board (ctrl-a T): the tracked PRs (tracked.js; t tracks or untracks one), then the
+// The board (ctrl-a t): the tracked PRs (tracked.js; t tracks or untracks one), then the
 // open PRs in its repos and those involving you, grouped as GitHub's inbox does; the open
 // issues in its repos, by repo; and each Trello board turned on in the spacing dialog's
 // Board tab, as its columns. Each item shows how many Claude
@@ -75,7 +75,7 @@ export function boardInit(view, cx) {
       bound = true;
     } catch {}
   }
-  // It's the open board, for ctrl-a T to close (in shared(): copies of another build of this
+  // It's the open board, for ctrl-a t to close (in shared(): copies of another build of this
   // mod don't share its module). What it opens over itself (view.over: the session picker, a
   // preview) gives the keyboard back when it closes (shared("board.focus"), shared("preview.closed")).
   const me = props()?.overlay ?? null;

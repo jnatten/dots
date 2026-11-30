@@ -40,7 +40,7 @@ space's own links (by hand and its branch's PR).
 Which Claude sessions had which links outlives their terminals: the spaces sidebar keeps
 every link a running session has had in the `jj-tasks` herdr-core document on the machine
 it runs on, by session id, and shares all machines' as `shared("tasks.sessions")`. The
-tasks list (ctrl-a t, `mods/jj-sessions/tasks.js`) shows them by task, and resumes a
+tasks list (ctrl-a T, `mods/jj-sessions/tasks.js`) shows them by task, and resumes a
 session where it ran or (⌘↵) copies it from another machine and resumes it here
 (`mods/jj-sessions/sessions.js`).
 
@@ -53,7 +53,7 @@ links in your prompts, Claude's replies and its tool calls (not tool output). Th
 selected session: `peek.js`, a jj-sessions dialog `{ peek, query, parent }` over the search, fed by
 `peek.mjs` run on the machine the session ran on.
 
-The board (ctrl-a T, `mods/jj-spaces/board.js`, a jj-spaces overlay) shows every open PR in
+The board (ctrl-a t, `mods/jj-spaces/board.js`, a jj-spaces overlay) shows every open PR in
 its repos and those involving you, their open issues, and a tab per Trello board, each item
 with how many sessions, PRs, issues and cards it's linked to. Its repos are those the sidebar
 finds in its folders (`shared("board.repos")`) and those added in the spacing dialog's Board

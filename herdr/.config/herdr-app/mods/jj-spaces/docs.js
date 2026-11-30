@@ -4,7 +4,7 @@
 // ids, so every screen sees and edits the same ones. Asked through `hc connect`; doc.set
 // only writes over the version it was given.
 // Beside it, `jj-tasks` remembers which Claude sessions had which links, for the tasks
-// list (ctrl-a t), after their terminals end: { sessions: { "<session id>": { links, off?,
+// list (ctrl-a T), after their terminals end: { sessions: { "<session id>": { links, off?,
 // cwd, title, space?, spaceName?, terminal?, at } } } on the machine the session ran on,
 // `off` the links it was told to forget, which its transcript doesn't bring back.
 

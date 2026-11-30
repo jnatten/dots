@@ -1,4 +1,4 @@
-// The tasks list (ctrl-a t): every PR, issue and Trello card a Claude session had linked
+// The tasks list (ctrl-a T): every PR, issue and Trello card a Claude session had linked
 // (by hand, through its space, or found by jj-spaces), on any machine, each with those
 // sessions under it. jj-spaces keeps them in each machine's jj-tasks document and shares
 // them as shared("tasks.sessions"); running ones add their links now. ↵ opens a task, goes
@@ -6,7 +6,7 @@
 // machine here first; ^D forgets an ended one's link; ⌃space previews a task (jj-spaces' preview).
 // A jj-sessions overlay with props { tasks: true }. With { url, parent?, start?, item? } it's what
 // that task is connected to (the spaces and live agents that have it, the ended sessions that
-// had it), the board's (ctrl-a T) and the tracked PRs' picker, and new sessions to start in its
+// had it), the board's (ctrl-a t) and the tracked PRs' picker, and new sessions to start in its
 // repos (start: { repos, others, branch, name }, where shared("board.places") has them);
 // picking one closes `parent` too.
 
@@ -81,7 +81,7 @@ function sessionsNow() {
 }
 
 export function taskInit(view, cx) {
-  // The ctrl-a t list is the open one, for ctrl-a t to close (in shared(): copies of another
+  // The ctrl-a T list is the open one, for ctrl-a T to close (in shared(): copies of another
   // build of this mod don't share its module).
   if (!props()?.url) {
     const me = props()?.overlay ?? null;

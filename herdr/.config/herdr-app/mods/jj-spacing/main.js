@@ -5,7 +5,7 @@
 // Its Links tab picks what the sidebar's GitHub badges bring along (a PR's issues,
 // an issue's PRs, Trello cards) and where 1Password keeps the Trello key and token,
 // kept as shared("jj-links"); Connect asks 1Password again (shared("jj-links.connect")).
-// Its Board tab picks the board's (ctrl-a T) repos and Trello boards (board-tab.js).
+// Its Board tab picks the board's (ctrl-a t) repos and Trello boards (board-tab.js).
 // Its Sidebar tab picks whether space rows (jj-spaces) show their icon and branch, whether
 // their agents go under them as a tree instead of in a list of their own, which of their
 // terminals go under them too, whether those go under a header per tab and what the spaces and

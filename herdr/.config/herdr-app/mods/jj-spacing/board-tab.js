@@ -1,4 +1,4 @@
-// The spacing dialog's Board tab: what the board (ctrl-a T) shows. Its repos, those the
+// The spacing dialog's Board tab: what the board (ctrl-a t) shows. Its repos, those the
 // sidebar found in its folders (shared("board.repos"), on unless turned off: `skip`) and
 // those added here (`repos`); the Trello boards that get a tab of their own (`boards`, from
 // shared("trello.boards"), listed once Trello is connected); and whether a board's empty

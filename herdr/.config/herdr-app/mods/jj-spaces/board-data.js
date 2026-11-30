@@ -1,4 +1,4 @@
-// What the board (ctrl-a T, board.js) shows, asked of GitHub: the open PRs in its repos
+// What the board (ctrl-a t, board.js) shows, asked of GitHub: the open PRs in its repos
 // and those involving you, and the open issues in its repos. Its repos: those added in
 // the spacing dialog's Board tab and those in the sidebar's folders (shared("board.repos"),
 // found by discoverRepos), less those turned off there. Its settings: shared("jj-board").

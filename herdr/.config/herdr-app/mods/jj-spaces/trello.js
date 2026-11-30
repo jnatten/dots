@@ -1,5 +1,5 @@
 // Trello cards for the sidebar: board, list and name, and whole boards for the board
-// (ctrl-a T), asked of Trello's API with a key and token read from 1Password (`op`)
+// (ctrl-a t), asked of Trello's API with a key and token read from 1Password (`op`)
 // once per Herdr run and kept only in memory (copies of jj-spaces share it).
 // What to link and where the key and token are: shared("jj-links"), set in the
 // spacing dialog's Links tab (jj-spacing keeps a copy of DEFAULTS).
