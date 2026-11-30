@@ -12,6 +12,8 @@
 // agent in them) go above Spaces, those with a program open (one not counted as a command, such
 // as nvim) apart from those at their prompt. ↵ focuses the pane. The tracked PRs (jj-spaces'
 // shared("prs.tracked")) have a section after Waiting: ↵ lists what one is connected to (tasks.js).
+// Each result says where it is, then a monitor or server icon in its folder's color, as the
+// sidebar draws its spaces (folderTint).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -31,6 +33,30 @@ const URGENCY = [["blocked", "Needs you"], ["done", "Done"], ["working", "Workin
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
 const claude = (a) => a.app === "claude-code" || a.program?.key === "claude";
+
+// A result's folder's color: its space's folder (the sidebar's shared("spaces.folder")); else, for
+// an ended session or a PR, the folder whose paths on that machine hold its folder or its repo's
+// checkout (shared("space-folders"), shared("board.places")). Null when it's in none or it has no color.
+function folderTint(kind, s, t) {
+  const folders = shared("space-folders")?.folders ?? [];
+  const colorOf = (id) => {
+    const f = id && folders.find((x) => x.id === id);
+    return f?.color ? (MARK[f.color] ?? t[f.color]) : null;
+  };
+  const byPath = (machine, path) => {
+    let best = null;
+    let len = -1;
+    for (const f of folders) for (const dir of f.paths?.[machine ?? ""]?.paths ?? []) if ((path === dir || path?.startsWith(`${dir}/`)) && dir.length > len) [best, len] = [f.id, dir.length];
+    return best;
+  };
+  if (kind === "pr") {
+    const place = (shared("board.places") ?? {})[s.it.repo?.toLowerCase()]?.[0];
+    return place ? colorOf(byPath(place.machine, place.path)) : null;
+  }
+  const space = kind === "space" ? s.id : s.space;
+  if (space) return colorOf((shared("spaces.folder") ?? {})[space]);
+  return colorOf(byPath(s.machine, s.cwd));
+}
 const prOf = (url) => {
   const m = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/);
   return { kind: "pr", url, repo: m?.[1] ?? "", number: Number(m?.[2]) || null, title: "", state: "unknown" };
@@ -249,6 +275,7 @@ export default class Sessions extends View {
       pane: c.pane,
       title: c.title,
       where: sp.find((w) => w.tabs.some((tab) => tab.id === c.tab))?.name ?? "",
+      space: sp.find((w) => w.tabs.some((tab) => tab.id === c.tab))?.id ?? null,
       cwd: ps.find((p) => p.pane === c.pane)?.cwd ?? "",
       machine: machineOf(c.terminal),
       exit: c.exit ?? null,
@@ -271,7 +298,7 @@ export default class Sessions extends View {
     const spaceOf = new Map(sp.flatMap((w) => w.tabs.map((tab) => [tab.id, w])));
     const idle = ps
       .filter((p) => p.terminal && !p.status && !p.program?.agent && !listed.has(p.pane) && spaceOf.has(p.tab))
-      .map((p) => ({ id: p.pane, pane: p.pane, title: p.name ?? p.title ?? p.program?.name ?? "Terminal", where: spaceOf.get(p.tab).name, cwd: p.cwd ?? "", machine: machineOf(p.terminal), program: p.program, at: 0 }));
+      .map((p) => ({ id: p.pane, pane: p.pane, title: p.name ?? p.title ?? p.program?.name ?? "Terminal", where: spaceOf.get(p.tab).name, space: spaceOf.get(p.tab).id, cwd: p.cwd ?? "", machine: machineOf(p.terminal), program: p.program, at: 0 }));
     const finished = { name: "Finished commands", kind: "command", list: rank(pick(commands("commands.done"), false)), loading: false };
     const busy = { name: "Running commands", kind: "running", list: rank(pick(commands("commands.running"), false)), loading: false };
     if (this.open === undefined) opened.splice(1, 0, finished, busy);
@@ -356,6 +383,7 @@ export default class Sessions extends View {
         .when(["command", "running", "terminal"].includes(kind) && Boolean(s.where), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.where)))
         .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? ""))));
       const update = kind === "open" ? s.update : null;
+      const pr = kind === "pr" ? (shared("board.places") ?? {})[s.it.repo?.toLowerCase()]?.[0] : null;
       return h_flex()
         .id(`ss-${kind}-${s.id}`)
         .h(update ? ROW_TWO : 32)
@@ -370,7 +398,9 @@ export default class Sessions extends View {
         .on_click((e, cx) => this.go({ kind, s }, cx, e.modifiers.shift, e.modifiers.platform))
         .child(h_flex().w(14).flex_none().justify_center().child(icon))
         .child(update ? v_flex().flex_1().min_w(0).child(main.w_full()).child(div().truncate().text_size(11.5).text_color(t.dim).child(update)) : main)
-        .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim).child(kind === "pr" ? s.ref : this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
+        .child(h_flex().flex_none().max_w(240).gap(5).items_center().text_size(11.5).text_color(t.dim)
+          .child(div().min_w(0).truncate().child(kind === "pr" ? s.ref : this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
+          .child(svg(`mods/workspace-chrome/${(kind === "pr" ? pr?.machine : s.machine) ? "server" : "monitor"}.svg`).size(11).flex_none().text_color(folderTint(kind, s, t) ?? t.dim)))
         .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(kind === "open" ? s.status : kind === "pr" ? GH[s.it.state]?.label ?? "" : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at)));
     };
     const children = [];
