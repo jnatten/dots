@@ -12,16 +12,16 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, settings, shared, setShared, terminals, exec } from "herdr";
-import { GH, FINAL, isCard, markRead, prKey, unknown } from "./github.js";
+import { GH, FINAL, isCard, markRead, stateMark, unknown } from "./github.js";
 import { OpError, fetchBoard, linkSettings } from "./trello.js";
 import { boardRepos, boardSettings, fetchIssues, fetchPrs, startOf } from "./board-data.js";
 import { askTrack } from "./tracked.js";
+import { boardInfo, connectedMark, connections, ended, statusOf } from "./pr-status.js";
 
 const FRESH = 2 * 60000;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
-const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"], YELLOW = ["#9a6700", "#d29922"];
-const CHECKS = { SUCCESS: ["check", GREEN, "Checks passed"], FAILURE: ["x", RED, "Checks failed"], ERROR: ["x", RED, "Checks failed"], PENDING: [null, YELLOW, "Checks running"], EXPECTED: [null, YELLOW, "Checks expected"] };
-const REVIEW = { APPROVED: ["check", GREEN, "Approved"], CHANGES_REQUESTED: ["mods/jj-spaces/file-diff.svg", RED, "Changes requested"] };
+const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"];
+const PR_ROW = 46;
 // Trello's label colors, each shade by its hue.
 const TRELLO = { green: "#4bce97", yellow: "#f5cd47", orange: "#fea362", red: "#f87168", purple: "#9f8fef", blue: "#579dff", sky: "#6cc3e0", lime: "#94c748", pink: "#e774bb", black: "#8590a2" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -199,7 +199,7 @@ function sectionsOf(tab) {
     const on = new Set(tracked);
     const fetched = new Map((memory.data.prs?.prs ?? []).map((p) => [p.url, p]));
     const items = shared("github")?.items ?? {};
-    const mine = { name: "Tracked", items: tracked.map((url) => fetched.get(url) ?? { ...(items[url] ?? unknown(url, 0)), author: "", updated: 0, checks: null }) };
+    const mine = { name: "Tracked", items: tracked.map((url) => fetched.get(url) ?? { ...(items[url] ?? unknown(url, 0)), author: "", updated: 0, checks: null, synthetic: true }) };
     const groups = PR_GROUPS.map(([name]) => ({ name, items: [] }));
     for (const p of fetched.values()) if (!on.has(p.url) && !p.extra) groups[PR_GROUPS.findIndex(([, test]) => test(p))].items.push(p);
     for (const g of groups) g.items.sort((a, b) => b.updated - a.updated);
@@ -376,7 +376,7 @@ function key(view, e, cx) {
     return true;
   }
   if (m.control && !m.alt && !m.platform && view.model.tab.list) {
-    const half = Math.max(1, Math.floor((view.listHeight ?? 340) / 2 / 34));
+    const half = Math.max(1, Math.floor((view.listHeight ?? 340) / 2 / (view.model.tab.id === "prs" ? PR_ROW : 34)));
     const by = { d: half, u: half, j: 5, k: 5 }[e.key];
     if (by) return move(view, e.key === "d" || e.key === "j" ? "down" : "up", by), true;
   }
@@ -444,22 +444,32 @@ function rowBase(id, on, t) {
     .when(!on, (el) => el.hover((s) => s.bg(t.hover)));
 }
 
-function prRow(view, p, i, on, t, dark) {
-  const unread = shared("github")?.unread?.[prKey(p)];
-  const check = CHECKS[p.checks];
-  const review = p.state !== "draft" ? REVIEW[p.review] : null;
-  return rowBase(`pr-${p.url}`, on, t)
+// As the sidebar's tracked PRs (pr-status.js), its details the sidebar's when it tracks it.
+function prRow(view, p, i, on, t, con) {
+  const info = ended(p) ? null : shared("prs.info")?.[p.url] ?? (p.synthetic ? null : boardInfo(p));
+  const st = statusOf(p, info, t);
+  return v_flex()
+    .id(`pr-${p.url}`)
+    .h(PR_ROW)
+    .flex_none()
+    .px(10)
+    .justify_center()
+    .rounded(7)
+    .cursor_pointer()
+    .when(on, (el) => el.bg(t.selected))
+    .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+    .tooltip(st.tip)
     .on_click((e, cx) => select(view, "prs", { url: p.url, i }, e, cx, p))
-    .child(div().relative().w(14).flex_none().flex().justify_center().child(stateIcon(p, dark, t))
-      .when(Boolean(unread), (el) => el.child(div().absolute().top(-2).right(-3).size(6).rounded(3).bg(pick(["#0969da", "#4493f8"], dark)))))
-    .child(div().w(150).flex_none().truncate().text_size(11.5).text_color(t.dim).child(`${p.repo.split("/").pop()}#${p.number}`))
-    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).when(p.state === "draft", (el) => el.text_color(t.muted)).child(p.title))
-    .child(div().flex_none().max_w(130).truncate().text_size(11.5).text_color(t.dim).child(p.mine ? "you" : p.author))
-    .child(h_flex().w(14).flex_none().justify_center().child(
-      !check ? div() : check[0] ? svg(ICON(check[0])).size(12).text_color(pick(check[1], dark)) : div().size(7).rounded(4).bg(pick(check[1], dark))))
-    .child(h_flex().w(14).flex_none().justify_center().child(review ? svg(review[0].includes("/") ? review[0] : ICON(review[0])).size(12).text_color(pick(review[1], dark)) : div()))
-    .child(counts(p.url, view, t))
-    .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(p.updated ? ago(p.updated) : ""));
+    .child(h_flex().h(20).gap(10).items_center()
+      .child(h_flex().w(14).flex_none().justify_center().child(stateMark(p, t, 13)))
+      .child(div().w(150).flex_none().truncate().text_size(11.5).text_color(t.dim).child(`${p.repo.split("/").pop()}#${p.number}`))
+      .child(div().flex_1().min_w(0).truncate().text_color(ended(p) || p.state === "draft" ? t.muted : t.foreground).child(p.title))
+      .child(connectedMark(t, con.live.get(p.url) ?? [], con.past.get(p.url) ?? 0))
+      .child(div().flex_none().max_w(130).truncate().text_size(11.5).text_color(t.dim).child(p.mine ? "you" : p.author ?? ""))
+      .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(p.updated ? ago(p.updated) : "")))
+    .child(h_flex().h(18).pl(24).gap(8).items_center().text_size(11).text_color(t.dim)
+      .child(h_flex().flex_1().min_w(0).gap(8).items_center().overflow_hidden().children(st.chips))
+      .child(counts(p.url, view, t)));
 }
 
 function issueRow(view, it, i, on, t, dark, login) {
@@ -483,13 +493,14 @@ function listBody(view, t, dark) {
   const children = [];
   const childOf = [];
   const login = memory.data[tab.id]?.login ?? "";
+  const con = tab.id === "prs" ? connections() : null;
   let n = 0;
   for (const sec of sections) {
     children.push(h_flex().h(28).px(10).pt(8).flex_none().items_center().text_size(11).text_color(t.dim).child(`${sec.name} · ${sec.items.length}`));
     for (const it of sec.items) {
       childOf[n] = children.length;
       const on = n === view.model.at;
-      children.push(tab.id === "prs" ? prRow(view, it, n, on, t, dark) : issueRow(view, it, n, on, t, dark, login));
+      children.push(tab.id === "prs" ? prRow(view, it, n, on, t, con) : issueRow(view, it, n, on, t, dark, login));
       n++;
     }
   }

@@ -9,11 +9,11 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, machines, openOverlay, settings, shared, setShared, terminals, window } from "herdr";
+import { machines, openOverlay, shared, setShared, window } from "herdr";
 import { canon, docOf, updateDoc } from "./docs.js";
-import { GH, graphql, openItem, prKey, stateMark, tipOf, unknown } from "./github.js";
+import { GH, openItem, prKey, stateMark, unknown } from "./github.js";
 import { startOf } from "./board-data.js";
-import { RANK, statusMark } from "./agent-parts.js";
+import { connectedMark, connections, ended, fetchDetails, lead, statusOf } from "./pr-status.js";
 
 const NAME = "jj-prs";
 const DAY = 86400000;
@@ -24,7 +24,6 @@ const shaped = (v) => ({ prs: v?.prs ?? {} });
 const trackedOf = async (on) => shaped((await docOf(NAME, on)).value);
 const updateTracked = (on, update) => updateDoc(NAME, on, shaped, update);
 const newer = (a, b) => !b || (a.at ?? 0) > (b.at ?? 0);
-const ended = (it) => it?.state === "merged" || it?.state === "closed";
 const expired = (it, now) => ended(it) && Boolean(it.closed) && now - it.closed > DAY;
 
 function holdersOf(...maps) {
@@ -144,62 +143,8 @@ export function openConnected(it) {
   openOverlay({ mod: "jj-sessions", kind: "dialog", width: 680, height: 440, props: { tasks: true, url: it.url, start: startOf(it), item: { kind: it.kind, repo: it.repo, list: it.list, number: it.number, title: it.title, state: it.state } } });
 }
 
-function connections() {
-  const direct = shared("github")?.shown?.direct ?? {};
-  const live = new Map();
-  for (const a of agents()) for (const u of direct[a.address] ?? []) (live.get(u) ?? live.set(u, []).get(u)).push(a);
-  const running = new Set();
-  for (const x of terminals()) {
-    const sid = x.state === "live" && x.labels?.["claude.session"];
-    if (sid) running.add(x.address.includes("/") ? `${x.address.split("/")[0]}/${sid}` : sid);
-  }
-  const past = new Map();
-  for (const [id, e] of Object.entries(shared("tasks.sessions") ?? {})) if (!running.has(id)) for (const u of e.links ?? []) past.set(u, (past.get(u) ?? 0) + 1);
-  return { live, past };
-}
-
-const lead = (list) => list.reduce((m, a) => (!m || (RANK[a.status] ?? 0) > (RANK[m.status] ?? 0) ? a : m), null);
-
-function ago(ms) {
-  const s = (Date.now() - ms) / 1000;
-  return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : `${Math.round(s / 3600)}h`;
-}
-
-const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"], YELLOW = ["#9a6700", "#d29922"], BLUE = ["#0969da", "#4493f8"];
 const DETAILS = 2 * 60000;
 const ROW = 42;
-const FIELDS = "author { login } isDraft reviewDecision totalCommentsCount latestReviews(first: 20) { nodes { author { login } state } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } comments(last: 50) { nodes { createdAt author { login } } } reviews(last: 30) { nodes { createdAt body author { login } } } reviewThreads(last: 30) { nodes { comments(last: 20) { nodes { createdAt author { login } } } } }";
-const ASKED = 'search(query: "is:pr is:open archived:false review-requested:@me", type: ISSUE, first: 100) { nodes { ... on PullRequest { url } } }';
-const CHECKS = { SUCCESS: ["check", GREEN, "Checks passed"], FAILURE: ["x", RED, "Checks failed"], ERROR: ["x", RED, "Checks failed"], PENDING: [null, YELLOW, "Checks running"], EXPECTED: [null, YELLOW, "Checks expected"] };
-
-// notes: when each comment by someone else was made (in the conversation, in a review, on a line).
-function infoOf(n, login, requested) {
-  const others = (list) => list.filter((c) => c.author && c.author.login !== login).map((c) => Date.parse(c.createdAt) || 0);
-  return {
-    mine: n.author?.login === login,
-    draft: Boolean(n.isDraft),
-    review: n.reviewDecision ?? null,
-    reviewed: (n.latestReviews?.nodes ?? []).find((r) => r.author?.login === login)?.state ?? null,
-    requested,
-    checks: n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
-    comments: n.totalCommentsCount ?? 0,
-    notes: [...others(n.comments?.nodes ?? []), ...others((n.reviews?.nodes ?? []).filter((r) => r.body?.trim())), ...(n.reviewThreads?.nodes ?? []).flatMap((th) => others(th.comments?.nodes ?? []))],
-  };
-}
-
-async function fetchDetails(urls) {
-  const out = {};
-  for (let i = 0; i < urls.length; i += 20) {
-    const chunk = urls.slice(i, i + 20);
-    const data = await graphql(`viewer { login } rr: ${ASKED} ${chunk.map((u, j) => `t${j}: resource(url: ${JSON.stringify(u)}) { ... on PullRequest { ${FIELDS} } }`).join(" ")}`);
-    if (!data?.viewer) throw new Error("GitHub didn't answer.");
-    const asked = new Set((data.rr?.nodes ?? []).map((n) => n.url));
-    chunk.forEach((u, j) => {
-      if (data[`t${j}`]) out[u] = infoOf(data[`t${j}`], data.viewer.login, asked.has(u));
-    });
-  }
-  return out;
-}
 
 // The open tracked PRs' reviews, checks and comments: at once for a new one or new news about
 // one, and every two minutes while the window is in front.
@@ -216,6 +161,7 @@ export function detailsDue(view, now, cx) {
     try {
       const fresh = await fetchDetails(urls);
       view.prInfo = Object.fromEntries(urls.map((u) => [u, fresh[u] ?? view.prInfo[u]]).filter(([, v]) => v));
+      if (JSON.stringify(view.prInfo) !== JSON.stringify(shared("prs.info") ?? {})) setShared("prs.info", view.prInfo);
     } catch {
       view.detailRetry = Date.now() + 10 * 60000;
     }
@@ -224,39 +170,13 @@ export function detailsDue(view, now, cx) {
   });
 }
 
-// Whose move it is; act: yours (to merge, fix, review or answer).
-function turnOf(it, info, fresh) {
-  if (!info) return null;
-  const news = fresh > 0;
-  if (info.mine) {
-    if (info.draft) return { label: "Draft", act: news };
-    if (info.checks === "FAILURE" || info.checks === "ERROR") return { label: "Checks failed", color: RED, act: true };
-    if (info.review === "CHANGES_REQUESTED") return { label: "Changes requested", color: RED, act: true };
-    if (it.state === "queued") return { label: "Merge queued", color: YELLOW, act: news };
-    if (info.review === "APPROVED") return { label: "Approved", color: GREEN, act: true };
-    return { label: "Waiting for review", act: news };
-  }
-  if (info.requested) return { label: "Your review", color: YELLOW, act: true };
-  if (info.review === "APPROVED") return { label: "Approved", color: GREEN, act: news };
-  if (info.reviewed === "CHANGES_REQUESTED" || info.review === "CHANGES_REQUESTED") return { label: "Waiting on author", act: news };
-  return { label: "Waiting for review", act: news };
-}
-
-function factsOf(view, x, con) {
+function factsOf(view, x, con, t) {
   const it = view.items[x.url] ?? unknown(x.url, 0);
-  const info = ended(it) ? null : view.prInfo[x.url] ?? null;
-  const unread = shared("github")?.unread?.[prKey(it)];
-  const fresh = info && unread ? info.notes.filter((at) => at > unread.read).length : 0;
-  return { x, it, info, fresh, turn: turnOf(it, info, fresh), live: con.live.get(x.url) ?? [], past: con.past.get(x.url) ?? 0 };
+  return { x, it, ...statusOf(it, ended(it) ? null : view.prInfo[x.url] ?? null, t), live: con.live.get(x.url) ?? [], past: con.past.get(x.url) ?? 0 };
 }
 
 function prRow(view, f, t) {
-  const { x, it, info, fresh, turn, live, past } = f;
-  const s = GH[it.state];
-  const pick = (c) => c[settings()?.dark ? 1 : 0];
-  const top = lead(live);
-  const check = info && CHECKS[info.checks];
-  const review = info && turn?.label !== "Approved" && turn?.label !== "Changes requested" && turn?.label !== "Waiting on author" ? info.review : null;
+  const { x, it, chips, tip, live, past } = f;
   const meta = view.hoverPr === x.url
     ? div().id(`tracked-x-${x.url}`).size(18).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
       .hover((st) => st.bg(t.selected).text_color(t.foreground))
@@ -269,21 +189,7 @@ function prRow(view, f, t) {
         cx.notify();
       })
       .child(svg("mods/workspace-chrome/x.svg").size(11))
-    : top ? h_flex().flex_none().gap(4).items_center().text_size(11).text_color(t.dim).child(statusMark(t, top, true)).when(live.length > 1, (el) => el.child(String(live.length)))
-    : past ? h_flex().flex_none().gap(3).items_center().text_size(11).text_color(t.dim).child(svg("mods/workspace-chrome/terminal.svg").size(11)).child(String(past))
-    : div();
-  const chips = ended(it)
-    ? [div().child(`${s.label}${it.closed ? ` ${ago(it.closed)} ago` : ""}`)]
-    : [
-        ...(turn ? [div().flex_none().text_color(turn.color ? pick(turn.color) : t.dim).when(turn.act, (el) => el.font_semibold()).child(turn.label)] : []),
-        ...(review === "APPROVED" ? [div().flex_none().text_color(pick(GREEN)).child("Approved")] : []),
-        ...(review === "CHANGES_REQUESTED" ? [div().flex_none().text_color(pick(RED)).child("Changes requested")] : []),
-        ...(check && turn?.label !== "Checks failed" ? [check[0] ? svg(`mods/workspace-chrome/${check[0]}.svg`).size(11).flex_none().text_color(pick(check[1])) : div().size(6).flex_none().rounded(3).bg(pick(check[1]))] : []),
-        ...(info?.comments || fresh ? [h_flex().flex_none().gap(3).items_center().text_color(fresh ? pick(BLUE) : t.dim).when(fresh > 0, (el) => el.font_semibold())
-          .child(svg("mods/jj-spaces/message-square.svg").size(11))
-          .child(fresh ? `${info.comments} · ${fresh} new` : String(info.comments))] : []),
-      ];
-  const tip = [tipOf(it, s), turn?.label, check?.[2], info && `${info.comments} comment${info.comments === 1 ? "" : "s"}${fresh ? `, ${fresh} new` : ""}`].filter(Boolean).join(" · ");
+    : connectedMark(t, live, past);
   return v_flex().id(`tracked-${x.url}`).h(ROW).flex_none().px(8).justify_center().rounded(8).cursor_pointer()
     .hover((st) => st.bg(t.hover))
     .tooltip(tip)
@@ -314,9 +220,9 @@ export function trackedSection(view, t, collapsed, showBoard) {
   const list = shared("prs.tracked") ?? [];
   if (!list.length) return null;
   const con = connections();
-  const facts = list.map((x) => factsOf(view, x, con));
+  const facts = list.map((x) => factsOf(view, x, con, t));
   const top = lead(facts.flatMap((f) => f.live))?.status;
-  const loud = facts.some((f) => f.turn?.act) ? t.blocked : top && top !== "idle" ? t[top] : null;
+  const loud = facts.some((f) => f.act) ? t.blocked : top && top !== "idle" ? t[top] : null;
   if (collapsed)
     return h_flex().flex_none().justify_center().py(6).border_t_1().border_color(t.border)
       .child(v_flex().id("tracked-rail").w(32).py(4).gap(2).items_center().rounded(6).cursor_pointer().text_size(10).text_color(loud ?? t.dim)

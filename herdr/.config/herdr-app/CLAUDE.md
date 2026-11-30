@@ -141,7 +141,10 @@ sidebar is the only writer and shares those shown as `shared("prs.tracked")`; th
 `review-requested:@me` has it, "Changes requested", "Checks failed", "Approved", "Waiting for
 review"), its checks and its comments, blue with how many are new: those by others since the
 notification's `last_read_at` (`fetchUnread`), while it's unread. The sidebar asks GitHub for that
-(`detailsDue`) for a new PR or new news at once, and every two minutes while the window is in front.
+(`detailsDue`) for a new PR or new news at once, and every two minutes while the window is in front,
+and shares it as `shared("prs.info")`. The board's PR rows are drawn the same way (`pr-status.js`):
+tracked ones from `prs.info`, the rest from what `fetchPrs` asks for (with the comments' times only
+for those with unread news).
 They're pinned under the spaces list (folded in `prs.open`, this Mac's
 `jj-state.json`), first on the board's PR tab as "Tracked" (`fetchPrs` asks for the ones outside its
 repos too), and a section in the session search after Waiting. A click on one, ↵ on the board or in
