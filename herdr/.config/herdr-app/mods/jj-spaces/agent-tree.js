@@ -141,7 +141,7 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint) {
     .hover((s) => s.bg(t.hover))
     .on_click(() => run("pane.focus", { pane: a.pane }))
     .on_mouse_down("right", () => menu(a))
-    .children(treeLines(t, lines, 26, tint))
+    .children(treeLines(t, lines, under ? 39 : 26, tint, under ? 10 : 13))
     .when(Boolean(pic), (el) => el.child(h_flex().id(`tree-icon-${a.address}`).flex_none().h(20).mr(8).items_center().when(Boolean(under), (el) => el.self_start())
       .when(subs.length > 0, (el) => el.on_click(toggle))
       .child(pic)))

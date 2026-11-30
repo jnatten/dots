@@ -76,17 +76,26 @@ export function subTree(all, addr, lead = []) {
   });
 }
 
-// "├", "└", "│" or "" per level, drawn as rounded elbows in a row `height` tall; "├" and
-// "│" run on to the row below. `tint`, softened, colors them.
-const soft = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? `${c}99` : c);
-export const treeLines = (t, lines, height = 26, tint) => lines.map((l) => {
-  const line = (el) => el.border_l(1.5).border_color(tint ? soft(tint) : t.input);
-  const elbow = line(div().h(height / 2 + 4)).border_b(1.5).rounded_bl(6);
+// "├", "└", "│" or "" per level, square elbows at `mid` in a row `height` tall, reaching 4 above
+// it into the row before; "├" and "│" run on to the row below. `tint` colors them, laid solid
+// over the sidebar's background so where rows' lines overlap doesn't show.
+const rgb = (c) => {
+  const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c ?? "");
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+};
+const soft = (t, c) => {
+  const [a, b] = [rgb(c), rgb(t.chrome)];
+  return a && b ? `#${a.map((x, i) => Math.round(x * 0.6 + b[i] * 0.4).toString(16).padStart(2, "0")).join("")}` : c;
+};
+export const treeLines = (t, lines, height = 26, tint, mid = height / 2) => lines.map((l) => {
+  const color = tint ? soft(t, tint) : t.input;
+  const line = (el) => el.border_l(1.5).border_color(color);
+  const elbow = line(div().h(mid + 4)).border_b(1.5);
   const box = v_flex().self_start().mt(-4).w(9).mr(4).flex_none();
   if (l === "└") return box.child(elbow);
-  if (l === "├") return box.child(elbow).child(line(div().h(height / 2)));
+  if (l === "├") return box.child(elbow).child(line(div().h(height - mid)));
   if (l === "│") return box.child(line(div().h(height + 4)));
-  return box.h(height / 2 + 4);
+  return box.h(height + 4);
 });
 
 // A sub-agent's row: tree lines `pl` in, its icon, name and state. One with a pane is
