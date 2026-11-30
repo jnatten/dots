@@ -5,7 +5,8 @@
 // repo's open PRs to link.
 // Typing filters both (a number picks that one; a URL or owner/repo#12 is looked up).
 // ^D (or the row's button) unlinks one linked by hand, and hides the others from the
-// space and its agents until ^D shows them again. Both are kept on the space's
+// space and its agents until ^D shows them again. ^L (or the pin) links one of the others
+// (its branch's PR, a Claude session's) by hand, which tracks a PR (tracked.js). Both are kept on the space's
 // machine (docs.js), so every screen shows the same.
 // A jj-spaces overlay with props { link: spaceId, agent?: terminalAddress }.
 
@@ -106,6 +107,11 @@ function link(view, it, cx) {
   view.resolved[it.url] = it;
   save(view, targetOf(), (e) => ({ ...e, links: add(e.links, it.url) }), cx);
   view.input.set_value("");
+}
+
+function keep(view, r, cx) {
+  if (!r || r.pr || r.owner) return;
+  save(view, targetOf(), (e) => ({ ...e, links: add(e.links, r.url) }), cx);
 }
 
 // ↵: links the chosen open PR, opens the chosen linked one, or looks up what's typed.
@@ -214,6 +220,11 @@ export function linkRender(view) {
     .child(div().w(52).flex_none().child(badge(r.url, items, t, `link-badge-${r.url}`)))
     .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(items[r.url]?.title || r.url.replace(/^https:\/\/(github\.com\/)?/, "")))
     .child(div().flex_none().max_w(160).truncate().text_size(11).text_color(t.dim).child(r.hidden ? `hidden · ${r.from}` : r.from))
+    .when(!r.owner, (el) => el.child(div().id(`keep-${r.url}`).flex_none().p(2).rounded(4).text_color(t.dim)
+      .hover((el) => el.bg(t.selected).text_color(t.foreground))
+      .tooltip(`Link it to the ${agent ? "agent" : "space"} by hand`)
+      .on_click((_e, cx) => { cx.stop_propagation(); keep(view, r, cx); })
+      .child(svg("mods/workspace-chrome/pin.svg").size(12))))
     .child(div().id(`drop-${r.url}`).flex_none().p(2).rounded(4).text_color(t.dim)
       .hover((el) => el.bg(t.selected).text_color(t.foreground))
       .tooltip(r.owner ? "Unlink" : r.hidden ? "Show in the sidebar" : "Hide from the sidebar")
@@ -248,6 +259,7 @@ export function linkRender(view) {
   const hint = view.busy ? "looking it up…" : [
     view.rows.length > 1 ? "↑↓ choose" : "",
     selected?.pr ? "↵ link" : selected ? "↵ open" : text ? "↵ look up" : "",
+    selected && !selected.pr && !selected.owner ? "^L link" : "",
     selected && !selected.pr ? `^D ${verb(selected)}` : "",
     "esc close",
   ].filter(Boolean).join(" · ");
@@ -262,6 +274,7 @@ export function linkRender(view) {
       if ((e.key === "down" || (ctrl && (e.key === "j" || e.key === "n"))) && count) view.at = (view.at + 1) % count;
       else if ((e.key === "up" || (ctrl && (e.key === "k" || e.key === "p"))) && count) view.at = (view.at + count - 1) % count;
       else if (ctrl && e.key === "d") drop(view, id, selected, cx);
+      else if (ctrl && e.key === "l") keep(view, selected, cx);
       else return;
       view.scroll.scroll_to_item(view.childOf[view.at] ?? 0);
       cx.stop_propagation();

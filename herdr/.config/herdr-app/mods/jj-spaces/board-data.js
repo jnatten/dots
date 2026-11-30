@@ -19,7 +19,7 @@ export function boardRepos() {
   });
 }
 
-const PR_FIELDS = `${PR} body updatedAt headRefName isCrossRepository author { login } closingIssuesReferences(first: 10) { nodes { url } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+const PR_FIELDS = `${PR} body updatedAt author { login } closingIssuesReferences(first: 10) { nodes { url } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
 const ISSUE_FIELDS = `${ISSUE} body updatedAt author { login } assignees(first: 3) { nodes { login } } labels(first: 6) { nodes { name color } } closedByPullRequestsReferences(first: 5) { nodes { url } }`;
 const repoArgs = (repo) => {
   const [owner, name] = repo.split("/");
@@ -49,17 +49,17 @@ function prOf(n, at, login) {
     mine: Boolean(login) && n.author?.login === login,
     updated: Date.parse(n.updatedAt) || 0,
     checks: n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
-    branch: n.headRefName ?? null,
-    fork: Boolean(n.isCrossRepository),
   };
 }
 
 const search = (q) => `search(query: ${JSON.stringify(q)}, type: ISSUE, first: 100) { nodes { ... on PullRequest { ${PR_FIELDS} } } }`;
 
-// { login, prs, missing }: every open PR in `repos` and on GitHub involving you, each
-// with rr (your review is asked for), inv (it involves you) and mine.
-export async function fetchPrs(repos) {
-  const head = `viewer { login } rr: ${search("is:pr is:open archived:false review-requested:@me")} inv: ${search("is:pr is:open archived:false involves:@me")}`;
+// { login, prs, missing }: every open PR in `repos` and on GitHub involving you, and the
+// tracked ones (open or not; `extra` when only for that), each with rr (your review is asked
+// for), inv (it involves you) and mine.
+export async function fetchPrs(repos, tracked = []) {
+  const urls = tracked.map((url, i) => `t${i}: resource(url: ${JSON.stringify(url)}) { ... on PullRequest { ${PR_FIELDS} } }`).join(" ");
+  const head = `viewer { login } rr: ${search("is:pr is:open archived:false review-requested:@me")} inv: ${search("is:pr is:open archived:false involves:@me")} ${urls}`;
   const r = await perRepo(repos, 20, `pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ${PR_FIELDS} } }`, head);
   if (!r.head) throw new Error("Couldn't ask GitHub about PRs: is gh logged in?");
   const login = r.head.viewer?.login ?? "";
@@ -73,7 +73,23 @@ export async function fetchPrs(repos) {
   for (const n of r.head.rr?.nodes ?? []) add(n, "rr");
   for (const n of r.head.inv?.nodes ?? []) add(n, "inv");
   for (const d of r.data) for (const n of d.pullRequests?.nodes ?? []) add(n);
+  for (const n of tracked.map((_, i) => r.head[`t${i}`])) {
+    if (!n?.url || prs[n.url]) continue;
+    add(n);
+    prs[n.url].extra = true;
+  }
   return { login, prs: Object.values(prs), missing: r.missing, partial: r.failed };
+}
+
+const slug = (text) => (text ?? "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+
+// What a new session for `it` would start in: its repo (a card's: those of the PRs and
+// issues it's linked to, `linked`, then any other), a PR's branch, and a worktree's name.
+export function startOf(it, linked = []) {
+  const repos = new Map((it.kind === "trello" ? linked.filter((x) => x.kind !== "trello" && x.repo) : [it]).map((x) => [x.repo.toLowerCase(), x.repo]));
+  const branch = it.kind === "pr" && !it.fork ? it.branch ?? null : null;
+  const name = it.kind === "pr" ? it.branch?.replaceAll("/", "-") || `pr-${it.number}` : it.kind === "issue" ? `issue-${it.number}` : `card-${slug(it.title) || it.url.split("/").pop()}`;
+  return { repos: [...repos.values()], others: it.kind === "trello", branch, name };
 }
 
 // { login, issues, missing }: every open issue in `repos`.

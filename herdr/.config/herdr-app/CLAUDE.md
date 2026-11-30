@@ -129,6 +129,26 @@ the spaces and tabs nobody named after their worktree or branch and their panes'
 ("Claude Code | fish"), display-only: `mods/jj-spaces/names.js` works them out and shares them as
 `shared("names")` for the tab bar, agents list, pickers and session search.
 
+Tracked PRs (`mods/jj-spaces/tracked.js`) are the PRs something holds on purpose: an agent's or a
+space's hand link (the link dialog, `herdr-link.mjs`, a session the board or the review dialog
+started, a move), a PR Claude recorded in its transcript, or `t` on the board; a branch's PR alone
+doesn't count until ^L (or its pin) in the link dialog links it by hand. They live in the `jj-prs` herdr-core document on every machine,
+`{ prs: { url: { on, at, by? } } }`, the newest `at` winning. Untracking (the sidebar row's ×, `t`
+again) keeps who held it then in `by`, so only a new holder tracks it again; a day after it's merged
+or closed (`closed`, GitHub's `closedAt`, in `shared("github").items`) it untracks itself. The spaces
+sidebar is the only writer and shares those shown as `shared("prs.tracked")`; the board asks through
+`shared("prs.track.ask")`. Each open one's row says whose move it is ("Your review" when GitHub's
+`review-requested:@me` has it, "Changes requested", "Checks failed", "Approved", "Waiting for
+review"), its checks and its comments, blue with how many are new: those by others since the
+notification's `last_read_at` (`fetchUnread`), while it's unread. The sidebar asks GitHub for that
+(`detailsDue`) for a new PR or new news at once, and every two minutes while the window is in front.
+They're pinned under the spaces list (folded in `prs.open`, this Mac's
+`jj-state.json`), first on the board's PR tab as "Tracked" (`fetchPrs` asks for the ones outside its
+repos too), and a section in the session search after Waiting. A click on one, ↵ on the board or in
+the search opens the tasks list for it, which lists what it's connected to: the spaces whose links
+have it (`shared("github").shown.spaces`), the live agents (Claude's and others') and the ended
+sessions, then new ones to start.
+
 ## Working on mods
 
 - **Check:** `herdr-app check ~/.config/herdr-app/mods/<mod>` after every change.

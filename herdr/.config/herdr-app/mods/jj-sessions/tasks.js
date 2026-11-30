@@ -4,14 +4,15 @@
 // them as shared("tasks.sessions"); running ones add their links now. ↵ opens a task, goes
 // to a running session or resumes an ended one where it ran; ⌘↵ brings one from another
 // machine here first; ^D forgets an ended one's link; ⌃space previews a task (jj-spaces' preview).
-// A jj-sessions overlay with props { tasks: true }. With { url, parent?, start?, item? } it's that
-// task's sessions only, the board's (ctrl-a T) session picker, and new ones to start in its
+// A jj-sessions overlay with props { tasks: true }. With { url, parent?, start?, item? } it's what
+// that task is connected to (the spaces and live agents that have it, the ended sessions that
+// had it), the board's (ctrl-a T) and the tracked PRs' picker, and new sessions to start in its
 // repos (start: { repos, others, branch, name }, where shared("board.places") has them);
 // picking one closes `parent` too.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, terminals, theme, settings, shared, setShared, props, run, exec, closeOverlay, openOverlay } from "herdr";
+import { agents, terminals, spaces, panes, theme, settings, shared, setShared, props, run, exec, closeOverlay, openOverlay } from "herdr";
 import { ago, base, bring, label, missing, resume, startNew, worktree } from "./sessions.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -94,7 +95,7 @@ export function taskInit(view, cx) {
   view.childOf = [];
   view.gone = {};
   view.scroll = ScrollHandle.new();
-  view.input = InputState.new({ placeholder: props()?.url ? "Search its sessions…" : "Search tasks and their sessions…" });
+  view.input = InputState.new({ placeholder: props()?.url ? "Search its spaces, agents and sessions…" : "Search tasks and their sessions…" });
   view.input.on("change", (_e, cx) => {
     view.text = view.input.value();
     view.at = 0;
@@ -130,6 +131,7 @@ function sections(view) {
   const only = props()?.url;
   const items = shared("github")?.items ?? {};
   const words = view.text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (only) return connected(only, items, words);
   const by = new Map();
   for (const s of Object.values(sessionsNow())) for (const url of s.links) by.set(url, [...(by.get(url) ?? []), s]);
   const tasks = [...by].map(([url, list]) => {
@@ -141,11 +143,51 @@ function sections(view) {
     return { url, it, sessions: shown, at: Math.max(...list.map((s) => s.at)), done: FINAL.has(it.state) };
   });
   const rowsOf = (list) => list.sort((a, b) => b.at - a.at).flatMap((task) => [...(only ? [] : [{ kind: "task", task }]), ...task.sessions.map((s) => ({ kind: "session", task, s }))]);
-  const matching = tasks.filter((t) => t.sessions.length && (!only || t.url === only));
-  if (only) return [{ name: "Sessions", rows: rowsOf(matching) }, { name: "New session", rows: newRows(words) }].filter((sec) => sec.rows.length || sec.name === "Sessions");
+  const matching = tasks.filter((t) => t.sessions.length);
   return [
     { name: "Open", rows: rowsOf(matching.filter((t) => !t.done)) },
     { name: "Done", rows: rowsOf(matching.filter((t) => t.done)) },
+  ].filter((sec) => sec.rows.length);
+}
+
+// The spaces whose links have `url`, the live agents too (Claude sessions and the others,
+// those jj-spaces shows it on) and the ended sessions jj-tasks kept with it.
+function connected(url, items, words) {
+  const has = (text) => words.every((w) => text.toLowerCase().includes(w));
+  const task = { url, it: items[url] ?? guess(url) };
+  const shown = shared("github")?.shown ?? {};
+  const names = shared("names")?.spaces ?? {};
+  const spaceRows = spaces()
+    .filter((w) => (shown.spaces?.[w.id] ?? []).includes(url))
+    .map((w) => ({ kind: "space", task, w: { id: w.id, name: names[w.id] || w.name, machine: w.machine ?? null } }))
+    .filter((r) => has(`${r.w.name} ${r.w.machine ?? ""}`));
+  const sessions = Object.values(sessionsNow()).filter((s) => s.links.includes(url));
+  const claude = new Set(sessions.filter((s) => s.running).map((s) => s.running.address));
+  const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
+  const ps = panes();
+  const now = Math.floor(Date.now() / 1000);
+  const others = agents()
+    .filter((a) => !claude.has(a.address) && (shown.direct?.[a.address] ?? []).includes(url))
+    .map((a) => ({
+      id: a.address,
+      machine: machineOf(a.address),
+      cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? "",
+      title: labels.get(a.address)?.["jj.description"] || a.pane_name || a.title || a.app || "Agent",
+      space: a.space,
+      spaceName: names[a.space] || a.space_name || "",
+      links: [url],
+      at: now,
+      running: { address: a.address, status: a.status },
+    }));
+  const rows = (list) => list
+    .filter((s) => has(`${s.title} ${label(s.cwd)} ${s.cwd} ${s.machine ?? ""} ${s.spaceName}`))
+    .sort((a, b) => b.at - a.at)
+    .map((s) => ({ kind: "session", task, s }));
+  return [
+    { name: "Spaces", rows: spaceRows },
+    { name: "Agents", rows: rows([...sessions.filter((s) => s.running), ...others]) },
+    { name: "History", rows: rows(sessions.filter((s) => !s.running)) },
+    { name: "New session", rows: newRows(words) },
   ].filter((sec) => sec.rows.length);
 }
 
@@ -196,6 +238,10 @@ function go(view, row, cx, here = false, bringIt = false) {
     hide();
     return cx.spawn(async () => { await exec("open", [row.task.url]).catch(() => null); });
   }
+  if (row.kind === "space") {
+    done();
+    return run("space.select", { id: row.w.id });
+  }
   const s = row.s;
   if (s.running) {
     done();
@@ -230,6 +276,7 @@ function hintOf(view, row) {
   if (view.busy) return view.busy.startsWith("new:") ? "starting…" : "resuming…";
   if (!row) return "";
   if (row.kind === "task") return "↵ open";
+  if (row.kind === "space") return "↵ go to";
   if (row.kind === "new") return `↵ start${row.branch ? ` on ${row.branch}` : ""}`;
   const s = row.s;
   if (s.running) return "↵ go to";
@@ -276,6 +323,12 @@ export function taskRender(view, t) {
       .child(div().flex_none().max_w(260).truncate().text_size(11.5).text_color(t.dim).child(where))
       .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(r.worktree ? "worktree" : "checkout"));
   };
+  const spaceRow = (r, i, row) =>
+    line(`tk-space-${r.w.id}`, i, row)
+      .child(h_flex().w(14).flex_none().justify_center().child(svg(ICON("layers")).size(12).text_color(t.dim)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.w.name))
+      .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim).child(r.w.machine ?? ""))
+      .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child("space"));
   const sessionRow = (task, s, i, row) => {
     const gone = goneOf(view, s);
     const where = view.busy === keyOf(s) ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${gone ? " · gone" : ""}`;
@@ -289,16 +342,14 @@ export function taskRender(view, t) {
   const children = [];
   view.childOf = [];
   let n = 0;
+  if (only && !secs.some((sec) => sec.name !== "New session"))
+    children.push(div().px(10).pt(6).pb(4).text_size(12).text_color(t.dim).child(view.text.trim() ? "Nothing matching has it." : "No space, agent or session has had this yet."));
   for (const sec of secs) {
-    const head = !only
-      ? `${sec.name} · ${sec.rows.filter((r) => r.kind === "task").length}`
-      : sec.name !== "Sessions" ? sec.name
-      : sec.rows.length ? `Sessions · ${sec.rows.length}`
-      : view.text.trim() ? "No matching sessions" : "No Claude session has had this yet";
+    const head = !only ? `${sec.name} · ${sec.rows.filter((r) => r.kind === "task").length}` : sec.name === "New session" ? sec.name : `${sec.name} · ${sec.rows.length}`;
     children.push(h_flex().h(26).px(10).pt(6).flex_none().items_center().text_size(11).text_color(t.dim).child(head));
     for (const row of sec.rows) {
       view.childOf[n] = children.length;
-      children.push(row.kind === "task" ? taskRow(row.task, n, row) : row.kind === "new" ? newRow(row, n, row) : sessionRow(row.task, row.s, n, row));
+      children.push(row.kind === "task" ? taskRow(row.task, n, row) : row.kind === "new" ? newRow(row, n, row) : row.kind === "space" ? spaceRow(row, n, row) : sessionRow(row.task, row.s, n, row));
       n++;
     }
   }
@@ -331,7 +382,7 @@ export function taskRender(view, t) {
     .gap(10)
     .bg(t.popover)
     .text_size(13)
-    .child(div().text_size(15).font_semibold().text_color(t.foreground).truncate().child(it ? `Sessions · ${refOf(it)}${it.title ? ` ${it.title}` : ""}` : "Tasks"))
+    .child(div().text_size(15).font_semibold().text_color(t.foreground).truncate().child(it ? `${refOf(it)}${it.title ? ` ${it.title}` : ""}` : "Tasks"))
     .child(
       h_flex()
         .h(36)

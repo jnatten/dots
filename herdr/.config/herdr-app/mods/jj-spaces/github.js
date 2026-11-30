@@ -10,7 +10,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, settings, shared, setShared } from "herdr";
 
-export const PR = "__typename url number title state isDraft isInMergeQueue reviewDecision repository { nameWithOwner }";
+export const PR = "__typename url number title state isDraft isInMergeQueue reviewDecision closedAt headRefName isCrossRepository repository { nameWithOwner }";
 export const ISSUE = "__typename url number title state stateReason repository { nameWithOwner }";
 const PR_LINKED = `${PR} body closingIssuesReferences(first: 10) { nodes { ${ISSUE} body } }`;
 const ISSUE_LINKED = `${ISSUE} body closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ${PR} body } }`;
@@ -65,7 +65,8 @@ export function stateOf(n) {
 const parseUrl = (url) => url.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
 
 export function itemOf(n, at) {
-  return { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body) };
+  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body) };
+  return it.kind === "pr" ? { ...it, closed: Date.parse(n.closedAt) || null, branch: n.headRefName ?? null, fork: Boolean(n.isCrossRepository) } : it;
 }
 
 // A node and those it's linked to, into `items`. Those come without `links` of their
@@ -150,10 +151,10 @@ export async function graphql(fields) {
 // A repo's open PRs, yours first, then the most recently updated.
 export async function openPrs(repo) {
   const [owner, name] = repo.split("/");
-  const data = await graphql(`viewer { login } r: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ${PR} headRefName author { login } } } }`);
+  const data = await graphql(`viewer { login } r: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ${PR} author { login } } } }`);
   if (!data?.r) throw new Error(`Couldn't list ${repo}'s open PRs.`);
   const at = Date.now();
-  const prs = data.r.pullRequests.nodes.map((n) => ({ ...itemOf(n, at), branch: n.headRefName, author: n.author?.login ?? "", mine: n.author?.login === data.viewer?.login }));
+  const prs = data.r.pullRequests.nodes.map((n) => ({ ...itemOf(n, at), author: n.author?.login ?? "", mine: n.author?.login === data.viewer?.login }));
   return [...prs.filter((p) => p.mine), ...prs.filter((p) => !p.mine)];
 }
 
@@ -176,7 +177,7 @@ export async function resolve(text, repo) {
 // The PRs GitHub has unread notifications about, by prKey: { id, reason, at (ms) }.
 // CI runs and merges or closes aren't news: the badge's own state says those.
 export async function fetchUnread() {
-  const q = '.[] | select(.subject.type == "PullRequest" and .reason != "ci_activity" and .reason != "state_change") | {id, url: .subject.url, reason, at: .updated_at} | tojson';
+  const q = '.[] | select(.subject.type == "PullRequest" and .reason != "ci_activity" and .reason != "state_change") | {id, url: .subject.url, reason, at: .updated_at, read: .last_read_at} | tojson';
   const r = await exec("gh", ["api", "notifications", "--paginate", "-q", q], { timeout: 30000 });
   if (r.code !== 0) throw new Error((r.stderr || "gh api notifications failed").trim());
   const out = {};
@@ -184,7 +185,7 @@ export async function fetchUnread() {
     try {
       const n = JSON.parse(line);
       const m = n.url?.match(/\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/);
-      if (m) out[`${m[1]}#${m[2]}`.toLowerCase()] = { id: n.id, reason: n.reason, at: Date.parse(n.at) || 0 };
+      if (m) out[`${m[1]}#${m[2]}`.toLowerCase()] = { id: n.id, reason: n.reason, at: Date.parse(n.at) || 0, read: Date.parse(n.read) || 0 };
     } catch {}
   }
   return out;
@@ -234,6 +235,19 @@ function marks(el, it, s, news, t) {
     .child(div().relative().flex_none().child(svg(iconOf(it, s)).size(11))
       .when(news, (d) => d.child(div().absolute().top(-2).right(-3).size(6).rounded(3).bg(colorOf({ color: UNREAD }, t)))))
     .when(Boolean(review), (el) => el.child(div().flex_none().text_color(colorOf(review, t)).child(svg(review.icon).size(10))));
+}
+
+// An item's state icon in its color, with GitHub's unread dot.
+export function stateMark(it, t, size = 13) {
+  const s = GH[it.state];
+  return div().relative().flex_none().text_color(colorOf(s, t)).child(svg(iconOf(it, s)).size(size))
+    .when(Boolean(unreadOf(it)), (d) => d.child(div().absolute().top(-2).right(-3).size(6).rounded(3).bg(colorOf({ color: UNREAD }, t))));
+}
+
+// Opens an item in the browser, its news read.
+export function openItem(it, cx) {
+  markRead([it]);
+  open(it.url, cx);
 }
 
 // A state-colored icon with its number, for the link dialog; a click opens the link.

@@ -36,13 +36,14 @@ import { backfillHistory, canon, editLinks, edited, forgetHistory, setWaiting, s
 import { linkInit, linkRender } from "./links.js";
 import { MARK, applyChange, empty, folderOf, foldersOf, live, matchOf, merge, nextRank, ownPaths, pathsOn, tidy, tilde, updateFolders, writeChange } from "./folders.js";
 import { folderInit, folderRender } from "./folder-dialog.js";
-import { boardInit, boardRender } from "./board.js";
+import { boardInit, boardRender, showPrs } from "./board.js";
 import { previewInit, previewRender } from "./preview.js";
 import { discoverRepos } from "./board-data.js";
 import { publishOrder, spaceRows, treeContext } from "./agent-tree.js";
 import { describeDialog } from "./agent-parts.js";
 import { commandMark, commandsDue, commandsInit, spaceCommand, terminalList } from "./commands.js";
 import { branchTitle, publishNames } from "./names.js";
+import { detailsDue, publishTracked, trackedDue, trackedInit, trackedSection, trackedUrls } from "./tracked.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -138,6 +139,10 @@ export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 
+function openBoard() {
+  openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.92, height: 0.88, props: { board: true } });
+}
+
 // The link dialog for a space, or for one of its agents.
 function openLinks(id, agent) {
   if (id) openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: id, ...(agent && { agent }) } });
@@ -201,6 +206,7 @@ export default class Spaces extends View {
     this.boardsAsked = this.connected;
     this.agentFolded = new Set(); // agents whose sub-agents the tree folds
     commandsInit(this);
+    trackedInit(this);
     // The open board (shared("board.open"), which ctrl-a T closes) from a previous run is gone;
     // one still open through a reload says so again (board.js).
     setShared("board.open", null);
@@ -216,7 +222,7 @@ export default class Spaces extends View {
         if (command === "board") {
           const open = shared("board.open");
           if (open) closeOverlay(open);
-          else openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.92, height: 0.88, props: { board: true } });
+          else openBoard();
         }
         // ctrl-a d: here, not in jj-agents, whose block the tree hides (a hidden copy gets no commands).
         // A review in a space of its own (jj-sessions' review dialog), by default in the shown space's repo.
@@ -258,6 +264,8 @@ export default class Spaces extends View {
     this.unreadDue(now, cx);
     this.trelloDue(now, cx);
     this.linksDue(now, cx);
+    trackedDue(this, now, cx);
+    detailsDue(this, now, cx);
     this.waitingDue(cx);
     this.forgetDue(cx);
     this.backfillDue(now, cx);
@@ -818,7 +826,7 @@ export default class Spaces extends View {
     if (this.fetching || now < this.ghRetry) return;
     const active = window().active;
     const old = (at, final) => active && now - (at ?? 0) > (final ? GH_FINAL : GH_OPEN);
-    const urls = [...new Set([...Object.values(shared("github.links") ?? {}).flat(), ...Object.values(shared("github.agent-links") ?? {}).flat(), ...Object.values(this.agentLinks).flat(), ...this.historyLinks()])]
+    const urls = [...new Set([...Object.values(shared("github.links") ?? {}).flat(), ...Object.values(shared("github.agent-links") ?? {}).flat(), ...Object.values(this.agentLinks).flat(), ...this.historyLinks(), ...trackedUrls(this)])]
       .filter((u) => !isCard(u) && (!this.items[u]?.links || this.stale.has(u) || old(this.items[u].at, FINAL.has(this.items[u].state))));
     const keys = [...new Set(sp.map((s) => this.branchKey(s, ps)).filter(Boolean))].filter((k) => !this.branchPrs[k] || old(this.branchPrs[k].at, false));
     if (!urls.length && !keys.length) return;
@@ -916,7 +924,7 @@ export default class Spaces extends View {
       if (k && this.branchPrs[k]?.url) branches[s.id] = this.branchPrs[k].url;
     }
     // Kept whatever the Links tab says, so turning something back on shows it at once.
-    const direct = [...Object.values(kept).flat(), ...Object.values(agentKept).flat(), ...Object.values(this.agentLinks).flat(), ...Object.values(branches), ...this.historyLinks()];
+    const direct = [...Object.values(kept).flat(), ...Object.values(agentKept).flat(), ...Object.values(this.agentLinks).flat(), ...Object.values(branches), ...this.historyLinks(), ...trackedUrls(this)];
     const used = new Set(expand([...new Set(direct)], this.items).map((e) => e.url));
     for (const u of Object.keys(this.items)) if (!used.has(u)) delete this.items[u];
     // Each space's links: by hand on it and on its agents, then its branch's PR and its
@@ -929,11 +937,15 @@ export default class Spaces extends View {
       return expand(mine, this.items, cfg).map((e) => e.url).filter((u) => mine.includes(u) || !off.has(u));
     };
     const as = agents();
+    const spaceDirect = {};
     this.links = new Map(sp.map((s) => {
       const mates = as.filter((a) => a.space === s.id);
       const own = [...(kept[s.id] ?? []), ...mates.flatMap((a) => agentKept[a.address] ?? [])];
       const auto = [branches[s.id], ...mates.flatMap((a) => this.agentLinks[a.address] ?? [])];
-      return [s.id, shownOf(own, auto, new Set(hidden[s.id] ?? []))];
+      const off = new Set(hidden[s.id] ?? []);
+      const mine = mineOf(own, auto, off);
+      if (mine.length) spaceDirect[s.id] = mine;
+      return [s.id, shownOf(own, auto, off)];
     }));
     const shownAgents = {};
     const unexpanded = {}; // terminal -> its links before what they bring along, for jj-tasks
@@ -948,12 +960,13 @@ export default class Spaces extends View {
     }
     this.cards = new Set([...this.links.values(), ...Object.values(shownAgents)].flat().filter(isCard));
     const unread = Object.fromEntries(Object.entries(this.unread).filter(([k, u]) => !(this.dismissed[k] >= u.at)));
-    const gh = { items: this.items, agents: this.agentLinks, branches, shown: { agents: shownAgents, direct: unexpanded }, trello: this.trello, unread };
+    const gh = { items: this.items, agents: this.agentLinks, branches, shown: { agents: shownAgents, direct: unexpanded, spaces: spaceDirect }, trello: this.trello, unread };
     const text = JSON.stringify(gh);
     if (text !== this.published) {
       this.published = text;
       setShared("github", gh);
     }
+    publishTracked(this);
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -1555,6 +1568,7 @@ export default class Spaces extends View {
             .child(svg("mods/workspace-chrome/plus.svg").size(14)))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.endDrag(); cx.notify(); })
-        .children(this.grouped(t, collapsed)));
+        .children(this.grouped(t, collapsed)))
+      .children([trackedSection(this, t, collapsed, () => { showPrs(); if (!shared("board.open")) openBoard(); })].filter(Boolean));
   }
 }

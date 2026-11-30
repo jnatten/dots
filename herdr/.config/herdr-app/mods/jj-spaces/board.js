@@ -1,6 +1,7 @@
-// The board (ctrl-a T): the open PRs in its repos and those involving you, grouped as
-// GitHub's inbox does; the open issues in its repos, by repo; and each Trello board turned
-// on in the spacing dialog's Board tab, as its columns. Each item shows how many Claude
+// The board (ctrl-a T): the tracked PRs (tracked.js; t tracks or untracks one), then the
+// open PRs in its repos and those involving you, grouped as GitHub's inbox does; the open
+// issues in its repos, by repo; and each Trello board turned on in the spacing dialog's
+// Board tab, as its columns. Each item shows how many Claude
 // sessions, PRs, issues and cards it's linked to: GitHub's own links, the cards and PRs in
 // descriptions (both ways), and the other links of the sessions that had it.
 // hjkl moves (in the lists ^D/^U half a page, ^J/^K five); ↵ picks one of its sessions or
@@ -13,7 +14,8 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, settings, shared, setShared, terminals, exec } from "herdr";
 import { GH, FINAL, isCard, markRead, prKey, unknown } from "./github.js";
 import { OpError, fetchBoard, linkSettings } from "./trello.js";
-import { boardRepos, boardSettings, fetchIssues, fetchPrs } from "./board-data.js";
+import { boardRepos, boardSettings, fetchIssues, fetchPrs, startOf } from "./board-data.js";
+import { askTrack } from "./tracked.js";
 
 const FRESH = 2 * 60000;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -123,8 +125,10 @@ function refresh(view, cx, force) {
   const now = Date.now();
   const repos = boardRepos();
   const stamp = JSON.stringify(repos);
+  const tracked = (shared("prs.tracked") ?? []).map((x) => x.url).sort();
+  const prStamp = JSON.stringify([repos, tracked]);
   const due = (key, s) => force || !memory.data[key] || memory.stamps[key] !== s || now - (memory.at[key] ?? 0) > FRESH;
-  if (due("prs", stamp)) load(view, cx, "prs", stamp, () => fetchPrs(repos));
+  if (due("prs", prStamp)) load(view, cx, "prs", prStamp, () => fetchPrs(repos, tracked));
   if (due("issues", stamp)) load(view, cx, "issues", stamp, () => fetchIssues(repos));
   if (memory.blocked && !force) return;
   const cfg = linkSettings(shared("jj-links"));
@@ -184,12 +188,22 @@ function graphOf(items) {
   return { links, sessions };
 }
 
+export function showPrs() {
+  memory.tab = "prs";
+}
+
+// The tracked PRs first, in the sidebar's order; one not fetched here yet is the sidebar's item.
 function sectionsOf(tab) {
   if (tab.id === "prs") {
+    const tracked = (shared("prs.tracked") ?? []).map((x) => x.url);
+    const on = new Set(tracked);
+    const fetched = new Map((memory.data.prs?.prs ?? []).map((p) => [p.url, p]));
+    const items = shared("github")?.items ?? {};
+    const mine = { name: "Tracked", items: tracked.map((url) => fetched.get(url) ?? { ...(items[url] ?? unknown(url, 0)), author: "", updated: 0, checks: null }) };
     const groups = PR_GROUPS.map(([name]) => ({ name, items: [] }));
-    for (const p of memory.data.prs?.prs ?? []) groups[PR_GROUPS.findIndex(([, test]) => test(p))].items.push(p);
+    for (const p of fetched.values()) if (!on.has(p.url) && !p.extra) groups[PR_GROUPS.findIndex(([, test]) => test(p))].items.push(p);
     for (const g of groups) g.items.sort((a, b) => b.updated - a.updated);
-    return groups.filter((g) => g.items.length);
+    return [mine, ...groups].filter((g) => g.items.length);
   }
   const by = new Map();
   for (const i of memory.data.issues?.issues ?? []) by.set(i.repo, [...(by.get(i.repo) ?? []), i]);
@@ -285,17 +299,10 @@ function openUrl(it, cx) {
   cx.spawn(async () => { await exec("open", [it.url]).catch(() => null); });
 }
 
-const slug = (text) => (text ?? "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
-
-// What a new session for `it` would start in: its repo (a card's: those of the PRs and
-// issues it's linked to, then any other), a PR's branch, and a worktree's name.
-function startOf(view, it) {
+// What a new session for `it` would start in (board-data.js), its links known here.
+function startFor(view, it) {
   const { graph, items } = view.model;
-  const linked = [...(graph.links.get(it.url)?.keys() ?? [])].map((u) => items[u]).filter((x) => x && x.kind !== "trello" && x.repo);
-  const repos = new Map((it.kind === "trello" ? linked : [it]).map((x) => [x.repo.toLowerCase(), x.repo]));
-  const branch = it.kind === "pr" && !it.fork ? it.branch : null;
-  const name = it.kind === "pr" ? it.branch?.replaceAll("/", "-") || `pr-${it.number}` : it.kind === "issue" ? `issue-${it.number}` : `card-${slug(it.title) || it.url.split("/").pop()}`;
-  return { repos: [...repos.values()], others: it.kind === "trello", branch, name };
+  return startOf(it, [...(graph.links.get(it.url)?.keys() ?? [])].map((u) => items[u]).filter(Boolean));
 }
 
 // ↵: the item's sessions, in jj-sessions' tasks list for it, with new ones to start in its
@@ -303,7 +310,7 @@ function startOf(view, it) {
 function sessions(view, it) {
   if (!it) return;
   opening(view, "board.focus");
-  openOverlay({ mod: "jj-sessions", kind: "dialog", width: 680, height: 440, props: { tasks: true, url: it.url, parent: props().overlay, start: startOf(view, it), item: { kind: it.kind, repo: it.repo, list: it.list, number: it.number, title: it.title, state: it.state } } });
+  openOverlay({ mod: "jj-sessions", kind: "dialog", width: 680, height: 440, props: { tasks: true, url: it.url, parent: props().overlay, start: startFor(view, it), item: { kind: it.kind, repo: it.repo, list: it.list, number: it.number, title: it.title, state: it.state } } });
 }
 
 function linkedRows(view, url) {
@@ -376,6 +383,12 @@ function key(view, e, cx) {
   if (!plain) return false;
   if (/^[1-9]$/.test(e.key) && tabs[Number(e.key) - 1]) return showTab(view, tabs[Number(e.key) - 1].id), true;
   if (e.key === "r") return refresh(view, cx, true), true;
+  if (e.key === "t" && view.model.tab.id === "prs" && it?.kind === "pr") {
+    const on = (shared("prs.tracked") ?? []).some((x) => x.url === it.url);
+    askTrack(it.url, !on);
+    view.note = `${on ? "Untracked" : "Tracked"} ${refOf(it)}`;
+    return (view.reveal = true);
+  }
   if (e.key === "e" && !view.model.tab.list) {
     const { hideEmpty, ...rest } = shared("jj-board") ?? {};
     setShared("jj-board", hideEmpty ? rest : { ...rest, hideEmpty: true });
@@ -446,7 +459,7 @@ function prRow(view, p, i, on, t, dark) {
       !check ? div() : check[0] ? svg(ICON(check[0])).size(12).text_color(pick(check[1], dark)) : div().size(7).rounded(4).bg(pick(check[1], dark))))
     .child(h_flex().w(14).flex_none().justify_center().child(review ? svg(review[0].includes("/") ? review[0] : ICON(review[0])).size(12).text_color(pick(review[1], dark)) : div()))
     .child(counts(p.url, view, t))
-    .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(ago(p.updated)));
+    .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(p.updated ? ago(p.updated) : ""));
 }
 
 function issueRow(view, it, i, on, t, dark, login) {
@@ -633,7 +646,11 @@ export function boardRender(view) {
       view.cardScroll[model.at.col]?.scroll_to_item(model.at.row);
     }
   }
-  const countOf = (x) => (x.id === "prs" ? memory.data.prs?.prs.length : x.id === "issues" ? memory.data.issues?.issues.length : memory.data[x.id]?.lists.reduce((s, l) => s + l.cards.length, 0));
+  const prCount = () => {
+    const n = sectionsOf({ id: "prs" }).reduce((sum, sec) => sum + sec.items.length, 0);
+    return memory.data.prs || n ? n : null;
+  };
+  const countOf = (x) => (x.id === "prs" ? prCount() : x.id === "issues" ? memory.data.issues?.issues.length : memory.data[x.id]?.lists.reduce((s, l) => s + l.cards.length, 0));
   const tabEl = (x, i) => h_flex().id(`tab-${x.id}`).flex_none().gap(6).px(10).py(4).rounded(6).cursor_pointer()
     .text_color(x.id === tab.id ? t.foreground : t.muted)
     .when(x.id === tab.id, (el) => el.bg(t.selected))
@@ -655,7 +672,7 @@ export function boardRender(view) {
     gh?.partial ? "Some repos couldn't be asked." : "",
   ].filter(Boolean);
   const site = tab.list ? "GitHub" : "Trello";
-  const hint = view.picker ? "" : ["hjkl move", tab.list && "^D ^U half page", tab.list && "^J ^K 5 rows", "space preview", "↵ sessions", `⌃↵ open on ${site}`, "⌥↵ linked", !tab.list && (boardSettings().hideEmpty ? "e show empty" : "e hide empty"), "tab next", "r refresh", "esc close"].filter(Boolean).join(" · ");
+  const hint = view.picker ? "" : ["hjkl move", tab.list && "^D ^U half page", tab.list && "^J ^K 5 rows", "space preview", "↵ sessions", `⌃↵ open on ${site}`, "⌥↵ linked", tab.id === "prs" && "t track", !tab.list && (boardSettings().hideEmpty ? "e show empty" : "e hide empty"), "tab next", "r refresh", "esc close"].filter(Boolean).join(" · ");
   return v_flex()
     .id("board")
     .key_context("JjBoard")

@@ -10,13 +10,14 @@
 // shared("commands.running")) have a section after Working, and those that finished in a pane
 // you haven't focused since (shared("commands.done")) one after Done; the other terminals (no
 // agent in them) go above Spaces, those with a program open (one not counted as a command, such
-// as nvim) apart from those at their prompt. ↵ focuses the pane.
+// as nvim) apart from those at their prompt. ↵ focuses the pane. The tracked PRs (jj-spaces'
+// shared("prs.tracked")) have a section after Waiting: ↵ lists what one is connected to (tasks.js).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, terminals, spaces, panes, machines, theme, shared, setShared, props, run, exec, hc, home, readTextFile, closeOverlay, openOverlay } from "herdr";
+import { agents, terminals, spaces, panes, machines, theme, settings, shared, setShared, props, run, exec, hc, home, readTextFile, closeOverlay, openOverlay } from "herdr";
 import { base, ago, worktree, label, place, missing, resume, bring, facts, script } from "./sessions.js";
-import { taskInit, taskRender } from "./tasks.js";
+import { GH, taskInit, taskRender } from "./tasks.js";
 import { moveInit, moveRender } from "./move.js";
 import { reviewInit, reviewRender } from "./review.js";
 import { peekInit, peekRender } from "./peek.js";
@@ -29,6 +30,11 @@ const URGENCY = [["blocked", "Needs you"], ["done", "Done"], ["working", "Workin
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
 const claude = (a) => a.app === "claude-code" || a.program?.key === "claude";
+const prOf = (url) => {
+  const m = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/);
+  return { kind: "pr", url, repo: m?.[1] ?? "", number: Number(m?.[2]) || null, title: "", state: "unknown" };
+};
+const itemProps = (it) => ({ kind: it.kind, repo: it.repo, list: it.list, number: it.number, title: it.title, state: it.state });
 const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
 
 async function sessionOf(pid, on) {
@@ -253,6 +259,11 @@ export default class Sessions extends View {
           loading: false,
         }));
     const listed = new Set([...(shared("commands.running") ?? []), ...(shared("commands.done") ?? [])].map((c) => c.pane));
+    const tracked = rank((shared("prs.tracked") ?? []).map((x) => {
+      const it = items[x.url] ?? prOf(x.url);
+      const ref = `${it.repo.split("/").pop()}#${it.number ?? "?"}`;
+      return { id: x.url, url: x.url, it, ref, title: it.title || ref, cwd: "", at: Math.floor(x.at / 1000), search: `${ref} ${it.repo} ${it.title} ${x.url} ${GH[it.state]?.label ?? ""}`.toLowerCase() };
+    }).filter((s) => words.every((w) => s.search.includes(w))));
     const spaceOf = new Map(sp.flatMap((w) => w.tabs.map((tab) => [tab.id, w])));
     const idle = ps
       .filter((p) => p.terminal && !p.status && !p.program?.agent && !listed.has(p.pane) && spaceOf.has(p.tab))
@@ -270,6 +281,7 @@ export default class Sessions extends View {
       { name: "Idle terminals", kind: "terminal", list: rank(pick(idle.filter((s) => !s.program || s.program.shell), false)), loading: false },
       { name: "Spaces", kind: "space", list: rank(pick(all.filter((w) => !parked.has(w.id)), false)), loading: false },
       { name: "Waiting", kind: "waiting", list: waiting, loading: false },
+      { name: "Tracked PRs", kind: "pr", list: tracked, loading: false },
       { name: "History", kind: "history", list: past.slice(0, 100), total: past.length, loading: this.scanning > 0 },
     ];
   }
@@ -280,6 +292,12 @@ export default class Sessions extends View {
 
   go(it, cx, here = false, bringIt = false) {
     if (!it) return;
+    if (it.kind === "pr") {
+      const pr = it.s.it;
+      this.hide();
+      const start = { repos: pr.repo ? [pr.repo] : [], others: false, branch: pr.fork ? null : pr.branch ?? null, name: pr.branch?.replaceAll("/", "-") || `pr-${pr.number}` };
+      return openOverlay({ mod: "jj-sessions", kind: "dialog", width: 680, height: 440, props: { tasks: true, url: it.s.url, start, item: itemProps(pr) } });
+    }
     if (["open", "space", "command", "running", "terminal"].includes(it.kind)) {
       this.hide();
       return it.kind === "space" ? run("space.select", { id: it.s.id }) : run("pane.focus", { pane: it.s.pane });
@@ -289,6 +307,7 @@ export default class Sessions extends View {
 
   // ⌃space: Quick Look at a running or ended session, over this search.
   peek(it) {
+    if (it?.kind === "pr") return openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.72, height: 0.88, props: { preview: it.s.url, item: itemProps(it.s.it) } });
     if (it?.kind !== "open" && it?.kind !== "history") return;
     const { id, machine, cwd, title, own, at, pane, status, branches, prs, refs } = it.s;
     const peek = { kind: it.kind, id, machine, cwd, title, own, at, pane, status, branches, prs, refs, gone: Boolean(this.goneOf(it.s)) };
@@ -322,6 +341,8 @@ export default class Sessions extends View {
           : kind === "running"
             ? h_flex().relative().size(14).items_center().justify_center().child(svg(ICON("terminal")).size(8).text_color(t.ansi6))
                 .child(div().absolute().top(0).left(0).size(14).child(svg(ICON("spinner")).size(14).text_color(t.ansi6).spin(900)))
+          : kind === "pr"
+            ? svg(GH[s.it.state]?.icon ?? GH.open.icon).size(13).text_color(GH[s.it.state]?.color[settings()?.dark ? 1 : 0] ?? t.dim)
           : kind === "space"
             ? h_flex().size(14).rounded(4).bg(s.color.startsWith("#") ? s.color : (MARK[s.color] ?? t[s.color])).items_center().justify_center().text_size(8.5).font_bold().text_color("#ffffff").child([...s.title][0]?.toUpperCase() ?? "?")
             : svg(ICON("clock")).size(13).text_color(t.dim);
@@ -343,8 +364,8 @@ export default class Sessions extends View {
           .when(kind === "open" && Boolean(s.desc && s.own && s.own !== s.desc), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.own)))
           .when(["command", "running", "terminal"].includes(kind) && Boolean(s.where), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.where)))
           .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? "")))))
-        .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim).child(this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
-        .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(kind === "open" ? s.status : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at)));
+        .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim).child(kind === "pr" ? s.ref : this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
+        .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(kind === "open" ? s.status : kind === "pr" ? GH[s.it.state]?.label ?? "" : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at)));
     };
     const children = [];
     this.childOf = [];
@@ -361,7 +382,7 @@ export default class Sessions extends View {
     const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * 26 + items.length * 32);
     const past = selected?.s;
     const resuming = past && [this.goneOf(past) ? this.goneHint(past, "↵", "⇧↵") : `↵ resume${past.machine ? ` on ${past.machine}` : ""}`, past.machine && "⌘↵ bring here"].filter(Boolean).join(" · ");
-    const hint = this.busy ? "resuming…" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming }[selected?.kind], (selected?.kind === "open" || selected?.kind === "history") && "⌃space preview"].filter(Boolean).join(" · ");
+    const hint = this.busy ? "resuming…" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");
     return v_flex()
       .id("sessions")
       .track_focus(this.handle)
