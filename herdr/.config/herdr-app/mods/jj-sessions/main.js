@@ -11,7 +11,8 @@
 // you haven't focused since (shared("commands.done")) one after Done; the other terminals (no
 // agent in them) go above Spaces, those with a program open (one not counted as a command, such
 // as nvim) apart from those at their prompt. ↵ focuses the pane. The tracked PRs (jj-spaces'
-// shared("prs.tracked")) have a section after Waiting: ↵ lists what one is connected to (tasks.js).
+// shared("prs.tracked")) have a section after Waiting: ↵ lists what one is connected to (tasks.js),
+// ⌃↵ opens it on GitHub (the input's submit doesn't say ctrl: on_modifiers_changed keeps it).
 // Each result says where it is, then a monitor or server icon in its folder's color, as the
 // sidebar draws its spaces (folderTint).
 
@@ -184,7 +185,11 @@ export default class Sessions extends View {
       this.error = "";
       cx.notify();
     });
-    this.input.on("submit", (e, cx) => this.go(this.items()[this.at], cx, Boolean(e?.shift), Boolean(e?.secondary)));
+    this.input.on("submit", (e, cx) => {
+      const it = this.items()[this.at];
+      if (this.ctrl && it?.kind === "pr") return this.openPr(it.s, cx);
+      this.go(it, cx, Boolean(e?.shift), Boolean(e?.secondary));
+    });
     this.input.focus();
     this.previewed = shared("preview.closed");
     cx.timer.every(150, () => {
@@ -336,6 +341,19 @@ export default class Sessions extends View {
     this.start(it.s, here, cx, () => this.hide(), bringIt);
   }
 
+  // ⌃↵ on a PR: GitHub, its news read (jj-spaces keeps that); once, whichever of the key and the
+  // input's submit gets it.
+  openPr(s, cx) {
+    if (Date.now() - (this.prOpened ?? 0) < 500) return;
+    this.prOpened = Date.now();
+    const it = s.it;
+    const key = it.repo && it.number ? `${it.repo}#${it.number}`.toLowerCase() : null;
+    const news = key && shared("github")?.unread?.[key];
+    if (news) setShared("github.read.ask", [...(shared("github.read.ask") ?? []), { key, at: news.at }]);
+    this.hide();
+    cx.spawn(async () => { await exec("open", [s.url]).catch(() => null); });
+  }
+
   // ⌃space: Quick Look at a running or ended session, over this search.
   peek(it) {
     if (it?.kind === "pr") return openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.72, height: 0.88, props: { preview: it.s.url, item: itemProps(it.s.it) } });
@@ -418,16 +436,21 @@ export default class Sessions extends View {
     const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * 26 + items.reduce((sum, it) => sum + (it.kind === "open" && it.s.update ? ROW_TWO : 32), 0));
     const past = selected?.s;
     const resuming = past && [this.goneOf(past) ? this.goneHint(past, "↵", "⇧↵") : `↵ resume${past.machine ? ` on ${past.machine}` : ""}`, past.machine && "⌘↵ bring here"].filter(Boolean).join(" · ");
-    const hint = this.busy ? "resuming…" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");
+    const hint = this.busy ? "resuming…" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");
     return v_flex()
       .id("sessions")
       .track_focus(this.handle)
+      .on_modifiers_changed((e) => (this.ctrl = e.modifiers.control && !e.modifiers.platform && !e.modifiers.alt))
       .on_key_down((e, cx) => {
         const count = items.length;
         const ctrl = e.modifiers.control && !e.modifiers.platform && !e.modifiers.alt && !e.modifiers.shift;
         const down = e.key === "down" || (ctrl && (e.key === "j" || e.key === "n"));
         const up = e.key === "up" || (ctrl && (e.key === "k" || e.key === "p"));
         if (e.key === "escape") return this.hide();
+        if (ctrl && e.key === "enter" && selected?.kind === "pr") {
+          this.openPr(selected.s, cx);
+          return cx.stop_propagation();
+        }
         if (ctrl && e.key === "space") {
           this.peek(selected);
           return cx.stop_propagation();

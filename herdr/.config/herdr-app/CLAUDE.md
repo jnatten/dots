@@ -160,7 +160,7 @@ column of its own. The board opens without Herdr's frame (`frame: "none"`) and d
 at most 1600 px wide, so a fullscreen window doesn't stretch it.
 They're pinned under the spaces list (folded in `prs.open`, this Mac's
 `jj-state.json`), first on the board's PR tab as "Tracked" (`fetchPrs` asks for the ones outside its
-repos too), and a section in the session search after Waiting. A click on one, ↵ on the board or in
+repos too), and a section in the session search after Waiting (⌃↵ there opens one on GitHub). A click on one, ↵ on the board or in
 the search opens the tasks list for it, which lists what it's connected to: the spaces whose links
 have it (`shared("github").shown.spaces`), the live agents (Claude's and others') and the ended
 sessions, then new ones to start, and last a row that opens the PR on GitHub (a card in Trello).
