@@ -1187,10 +1187,12 @@ export default class Spaces extends View {
     const listed = [];
     const hidden = new Set();
     const tree = !collapsed && pref("agents") === "tree" ? treeContext() : null;
+    const tints = new Map(filing.list.filter((f) => f.color).map((f) => [f.id, MARK[f.color] ?? t[f.color]]));
     const draw = (r) => {
       if (collapsed) return [this.compact(r, t)];
       const terms = terminalList(this, r.w, ps);
-      return [this.row(r, t), ...spaceRows(this, r.w, t, tree, terms, now, pref("tabs"))];
+      const tint = tints.get(r.folder) ?? null;
+      return [this.row(r, t, tint), ...spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint)];
     };
     const rows = (members, shut) => {
       for (const r of members) {
@@ -1417,9 +1419,10 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  // A server icon before the name names another machine's space, a monitor this one's. Dropped on a space of the same
-  // machine, a space moves next to it (into its folder); on another machine's, into its folder.
-  row(r, t) {
+  // A server icon before the name names another machine's space, a monitor this one's, in its folder's color
+  // (`tint`). Dropped on a space of the same machine, a space moves next to it (into its folder); on another
+  // machine's, into its folder.
+  row(r, t, tint) {
     const { w, i, g } = r;
     const name = this.nameOf(w);
     const on = w.active;
@@ -1485,7 +1488,7 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(pref("icon") !== "hidden", (el) => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?")))
-          .child(div().id(`space-machine-${w.id}`).flex_none().flex().items_center().text_color(t.dim).tooltip(w.machine ?? "This machine")
+          .child(div().id(`space-machine-${w.id}`).flex_none().flex().items_center().text_color(tint ?? t.dim).tooltip(w.machine ?? "This machine")
             .when(pref("icon") === "hidden", (el) => el.pl(3).mr(-3))
             .child(svg(`mods/workspace-chrome/${w.machine ? "server" : "monitor"}.svg`).size(12)))
           .child(div().flex_shrink(1).min_w(48).when(pref("branch") !== "hidden", (el) => el.max_w(150)).truncate().text_color(t.foreground).child(name))

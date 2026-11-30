@@ -44,25 +44,26 @@ export function publishOrder(ctx) {
 }
 
 // What goes under a space: its agents (in the tree, `ctx`), then its terminals (`terms`, from
-// terminalList), under a header per tab when `tabs` is "always", or "several" and they're in more than one.
-export function spaceRows(view, w, t, ctx, terms, now, tabs) {
+// terminalList), under a header per tab when `tabs` is "always", or "several" and they're in more than one;
+// their lines and machine icons in `tint` (the space's folder's color).
+export function spaceRows(view, w, t, ctx, terms, now, tabs, tint) {
   const members = ctx?.by.get(w.id) ?? [];
   const groups = (w.tabs ?? [])
     .map((tab) => ({ tab, agents: members.filter((a) => a.tab === tab.id), terms: terms.filter((x) => x.p.tab === tab.id) }))
     .filter((g) => g.agents.length || g.terms.length);
   if (!(tabs === "always" ? groups.length : tabs === "several" && groups.length > 1)) {
-    return [...(ctx ? agentRows(view, members, t, ctx, terms.length) : []), ...terminalRows(terms, t, now)];
+    return [...(ctx ? agentRows(view, members, t, ctx, terms.length, [], tint) : []), ...terminalRows(terms, t, now, [], tint)];
   }
   return groups.flatMap((g, i) => {
     const last = i === groups.length - 1;
     const lead = [last ? "" : "│"];
-    return [tabRow(w, g.tab, last, t), ...(ctx ? agentRows(view, g.agents, t, ctx, g.terms.length, lead) : []), ...terminalRows(g.terms, t, now, lead)];
+    return [tabRow(w, g.tab, last, t, tint), ...(ctx ? agentRows(view, g.agents, t, ctx, g.terms.length, lead, tint) : []), ...terminalRows(g.terms, t, now, lead, tint)];
   });
 }
 
 // A tab's header in the tree: its name, else its automatic one (names.js), else "Tab 2"; brighter
 // when it's the space's shown tab; a click shows it.
-function tabRow(w, tab, last, t) {
+function tabRow(w, tab, last, t, tint) {
   return h_flex()
     .id(`tree-tab-${tab.id}`)
     .pl(16)
@@ -79,25 +80,25 @@ function tabRow(w, tab, last, t) {
       run("space.select", { id: w.id });
       run("tab.select", { id: tab.id });
     })
-    .children(treeLines(t, [last ? "└" : "├"], 20))
+    .children(treeLines(t, [last ? "└" : "├"], 20, tint))
     .child(div().flex_1().min_w(0).truncate().child(tab.named ? tab.name : (shared("names")?.tabs?.[tab.id] ?? `Tab ${tab.index}`)));
 }
 
 // Agents hanging off the space's avatar (or a tab's header, `lead` in); a click on an agent's icon
 // folds its sub-agents. `after`: rows that follow them there (terminals).
-function agentRows(view, members, t, ctx, after = 0, lead = []) {
+function agentRows(view, members, t, ctx, after = 0, lead = [], tint = null) {
   const pl = 16;
   return members.flatMap((a, i) => {
     ctx.order.push(a.address);
     const last = i === members.length - 1 && !after;
     const subs = subTree(ctx.all, a.address).map((s) => ({ ...s, lines: [...lead, last ? "" : "│", ...s.lines] }));
-    const row = agentRow(view, a, [...lead, last ? "└" : "├"], subs, t, ctx, pl);
+    const row = agentRow(view, a, [...lead, last ? "└" : "├"], subs, t, ctx, pl, tint);
     if (view.agentFolded.has(a.address)) return [row];
-    return [row, ...subs.map((s) => subRow(t, s, { shown: ctx.shown, compact: true, listed: ctx.listed, pl }))];
+    return [row, ...subs.map((s) => subRow(t, s, { shown: ctx.shown, compact: true, listed: ctx.listed, pl, tint }))];
   });
 }
 
-function agentRow(view, a, lines, subs, t, ctx, pl) {
+function agentRow(view, a, lines, subs, t, ctx, pl, tint) {
   const term = ctx.terms.get(a.address);
   const tab = ctx.tabs.get(a.tab);
   const desc = describe(a, term?.labels);
@@ -140,11 +141,11 @@ function agentRow(view, a, lines, subs, t, ctx, pl) {
     .hover((s) => s.bg(t.hover))
     .on_click(() => run("pane.focus", { pane: a.pane }))
     .on_mouse_down("right", () => menu(a))
-    .children(treeLines(t, lines))
+    .children(treeLines(t, lines, 26, tint))
     .when(Boolean(pic), (el) => el.child(h_flex().id(`tree-icon-${a.address}`).flex_none().h(20).mr(8).items_center().when(Boolean(under), (el) => el.self_start())
       .when(subs.length > 0, (el) => el.on_click(toggle))
       .child(pic)))
-    .when(agentPref("machine") === "icon", (el) => el.child(machineIcon(t, a.address).mr(8).when(Boolean(under), (el) => el.self_start())))
+    .when(agentPref("machine") === "icon", (el) => el.child(machineIcon(t, a.address, tint).mr(8).when(Boolean(under), (el) => el.self_start())))
     .child(v_flex().flex_1().min_w(0)
       .child(head)
       .when(Boolean(under), (el) => el.child(div().h(16).truncate().text_size(11.5).text_color(t.dim).child(under))));

@@ -105,7 +105,9 @@ Space folders live in the `jj-folders` herdr-core document on every machine
 (newest wins), and on each machine its own paths for a folder and the spaces there
 dragged into one. The spaces sidebar is the only writer; the menu and the folder dialog
 ask it through `shared("space-folders.ask")`. Folded folders are this Mac's
-(`jj-state.json`).
+(`jj-state.json`). A folder's color tints its spaces' monitor/server icons and, in the tree, their
+agents', terminals' and tab headers' lines (softened) and machine icons (`tint` through `spaceRows`;
+`treeLines` and `machineIcon` take it in `jj-agents/parts.js`, copied to `agent-parts.js`).
 
 A terminal glyph on a space row, the rail and a tab (jj-tabs, from `shared("commands.tabs")`)
 says a command runs there (inside a cyan ring spinning like the agents', after 2 s) or finished

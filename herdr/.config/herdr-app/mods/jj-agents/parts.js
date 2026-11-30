@@ -22,10 +22,11 @@ export const MODE = "jj.description.mode";
 export const PREF_DEFAULTS = { icon: "shown", description: "title", line: "space", machine: "name" };
 export const pref = (key) => shared("jj-agents")?.[key] ?? PREF_DEFAULTS[key];
 
-// The Machine pref's "icon": a server for an agent on another machine, a monitor for this one's.
-export const machineIcon = (t, address) => {
+// The Machine pref's "icon": a server for an agent on another machine, a monitor for this one's;
+// `tint`: its space's folder's color (the spaces sidebar's tree).
+export const machineIcon = (t, address, tint) => {
   const machine = address.includes("/") ? address.split("/")[0] : null;
-  return h_flex().id(`machine-${address}`).h(20).flex_none().items_center().text_color(t.dim).tooltip(machine ?? "This machine")
+  return h_flex().id(`machine-${address}`).h(20).flex_none().items_center().text_color(tint ?? t.dim).tooltip(machine ?? "This machine")
     .child(svg(`mods/workspace-chrome/${machine ? "server" : "monitor"}.svg`).size(12));
 };
 
@@ -76,9 +77,10 @@ export function subTree(all, addr, lead = []) {
 }
 
 // "├", "└", "│" or "" per level, drawn as rounded elbows in a row `height` tall; "├" and
-// "│" run on to the row below.
-export const treeLines = (t, lines, height = 26) => lines.map((l) => {
-  const line = (el) => el.border_l(1.5).border_color(t.input);
+// "│" run on to the row below. `tint`, softened, colors them.
+const soft = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? `${c}99` : c);
+export const treeLines = (t, lines, height = 26, tint) => lines.map((l) => {
+  const line = (el) => el.border_l(1.5).border_color(tint ? soft(tint) : t.input);
   const elbow = line(div().h(height / 2 + 4)).border_b(1.5).rounded_bl(6);
   const box = v_flex().self_start().mt(-4).w(9).mr(4).flex_none();
   if (l === "└") return box.child(elbow);
@@ -89,7 +91,7 @@ export const treeLines = (t, lines, height = 26) => lines.map((l) => {
 
 // A sub-agent's row: tree lines `pl` in, its icon, name and state. One with a pane is
 // focused, one without peeked at.
-export function subRow(t, s, { shown, compact, listed, pl }) {
+export function subRow(t, s, { shown, compact, listed, pl, tint }) {
   const k = s.t;
   const pic = pref("icon") === "hidden" ? null : icon(k.program, 14, t.foreground);
   const on = k.address === shown;
@@ -106,7 +108,7 @@ export function subRow(t, s, { shown, compact, listed, pl }) {
     .when(on, (el) => el.bg(t.raised))
     .hover((s) => s.bg(t.hover))
     .on_click(() => (listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
-    .children(treeLines(t, s.lines))
+    .children(treeLines(t, s.lines, 26, tint))
     .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic)))
     .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
     .child(statusMark(t, { status: kidStatus(k, listed) }, compact));
