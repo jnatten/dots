@@ -2,7 +2,7 @@
 // plan's rate limits as ~/.cache/herdr-claude/limits.json, and this session's model, effort,
 // context use, id and folder as labels on its herdr-core terminal. It also keeps the session's
 // title saying what the session is about (title.ts), until the person renames it themselves,
-// and shows the model and effort among the footer's mode labels, beside the permission mode.
+// and shows the model, effort and folder among the footer's mode labels, beside the permission mode.
 // Loaded in every session through CLAUDE_CODE_PLUGIN_DIRS in settings.json.
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
@@ -22,6 +22,10 @@ function named(model: string) {
   return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2].replace('-', '.')}`
 }
 
+function folder(cwd: string, home: string | undefined) {
+  return home && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd
+}
+
 // The effort saved as the model's default, until a request says what this session uses.
 async function saved($: EngineInterface) {
   const [settings, model] = await Promise.all([$.settings.read(), $.session.model()])
@@ -39,7 +43,7 @@ async function sync($: EngineInterface) {
     $.session.cwd(),
   ])
 
-  const label = [named(model), effort].filter(Boolean).join(' · ')
+  const label = [named(model), effort, folder(cwd, home)].filter(Boolean).join(' · ')
   if (label !== footer) {
     footer = label
     $.ui.invalidate('ui.render')
@@ -114,6 +118,12 @@ export const register: Register = on => {
     }
     return ran
   }).catch(($, e, next) => next(e))
+
+  on('classic.CwdChanged', async ($, e, next) => {
+    const changed = await next(e)
+    if (interactive) await sync($)
+    return changed
+  })
 
   on('ui.render', { component: 'SessionMode' }, ($, e, next) =>
     interactive && footer ? next({ ...e, props: { ...e.props, modes: [...e.props.modes, footer] } }) : next(e),
