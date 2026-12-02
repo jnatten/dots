@@ -6,7 +6,7 @@
 
 import { appHome, exec } from "herdr";
 import * as fs from "fs/promises";
-import { graphql, stateOf, cardsIn, figmaIn } from "./github.js";
+import { graphql, stateOf, cardsIn, figmaIn, writing } from "./github.js";
 import { ask, authHeader, figmaOf } from "./trello.js";
 
 const ACTOR = "author { login }";
@@ -88,7 +88,7 @@ export async function fetchGithub(url) {
         inline: (r.comments?.nodes ?? []).map((c) => ({ path: c.path, line: c.line ?? c.originalLine, hunk: (c.diffHunk ?? "").split("\n").slice(-4).join("\n"), url: c.url, parts: partsOf(c.body, c.bodyHTML) })),
       })),
   ].sort((a, b) => a.at - b.at);
-  const links = [...(n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes?.map((l) => l.url) ?? [], ...cardsIn(n.body), ...figmaIn(n.body)];
+  const links = [...(n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes?.map((l) => l.url) ?? [], ...cardsIn(n.body), ...figmaIn(writing(n))];
   return {
     kind: pr ? "pr" : "issue", url: n.url, title: n.title, ref: `${n.repository.nameWithOwner}#${n.number}`, state: stateOf(n), review: pr ? n.reviewDecision : null,
     merge: pr ? n.mergeStateStatus : null, meta, author: n.author?.login ?? "ghost", created: at(n.createdAt),

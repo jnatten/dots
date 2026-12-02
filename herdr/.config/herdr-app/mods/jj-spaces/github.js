@@ -1,9 +1,10 @@
 // GitHub PRs and issues for the sidebar: the ones Claude Code recorded in a
 // session (its transcript's "pr-link" lines, as Claude desktop reads them), the
 // PR of a branch, and the state of each, asked of GitHub with one GraphQL query.
-// Each comes with what it's linked to: a PR's issues, an issue's PRs, and the
-// Trello cards and Figma links in their descriptions (trello.js asks Trello about those;
-// Figma isn't asked: a link shows its file's name from the URL). A PR's badge
+// Each comes with what it's linked to: a PR's issues, an issue's PRs, the Trello cards
+// in their descriptions (trello.js asks Trello about those), and the Figma links in their
+// descriptions, comments and reviews (Figma isn't asked: a link shows its file's name from
+// the URL). A PR's badge
 // marks its review (approved, changes requested) and, with a dot, GitHub's unread
 // notifications about it (shared("github").unread, by prKey).
 
@@ -13,8 +14,10 @@ import { exec, settings, shared, setShared } from "herdr";
 
 export const PR = "__typename url number title state isDraft isInMergeQueue reviewDecision closedAt headRefName isCrossRepository repository { nameWithOwner }";
 export const ISSUE = "__typename url number title state stateReason repository { nameWithOwner }";
-const PR_LINKED = `${PR} body closingIssuesReferences(first: 10) { nodes { ${ISSUE} body } }`;
-const ISSUE_LINKED = `${ISSUE} body closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ${PR} body } }`;
+const COMMENTS = "comments(last: 50) { nodes { body } }";
+const REVIEWS = "reviews(last: 30) { nodes { body comments(first: 20) { nodes { body } } } }";
+const PR_LINKED = `${PR} body ${COMMENTS} ${REVIEWS} closingIssuesReferences(first: 10) { nodes { ${ISSUE} body ${COMMENTS} } }`;
+const ISSUE_LINKED = `${ISSUE} body ${COMMENTS} closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ${PR} body ${COMMENTS} ${REVIEWS} } }`;
 const NODE = `__typename ... on PullRequest { ${PR_LINKED} } ... on Issue { ${ISSUE_LINKED} }`;
 
 const CARD = /https?:\/\/(?:www\.)?trello\.com\/c\/([A-Za-z0-9]{8})/;
@@ -32,6 +35,8 @@ export function figmaUrl(text) {
   const node = (m[2] ?? "").split(/&(?:amp;)?/).find((p) => p.startsWith("node-id="))?.slice(8);
   return `https://www.figma.com${m[1].replace(/\/$/, "")}${node ? `?node-id=${node}` : ""}`;
 }
+// What people wrote on a PR or issue: its description, comments, reviews and their comments.
+export const writing = (n) => [n.body, ...(n.comments?.nodes ?? []).map((c) => c.body), ...(n.reviews?.nodes ?? []).flatMap((r) => [r.body, ...(r.comments?.nodes ?? []).map((c) => c.body)])].filter(Boolean).join("\n");
 export const figmaIn = (text) => [...new Set([...(text ?? "").matchAll(new RegExp(FIGMA, "g"))].map((m) => figmaUrl(m[0])).filter(Boolean))];
 
 function figmaItem(url, at) {
@@ -88,7 +93,7 @@ export function stateOf(n) {
 const parseUrl = (url) => url.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
 
 export function itemOf(n, at) {
-  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body), figma: figmaIn(n.body) };
+  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body), figma: figmaIn(writing(n)) };
   return it.kind === "pr" ? { ...it, closed: Date.parse(n.closedAt) || null, branch: n.headRefName ?? null, fork: Boolean(n.isCrossRepository) } : it;
 }
 

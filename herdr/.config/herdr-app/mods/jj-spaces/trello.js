@@ -1,5 +1,5 @@
-// Trello cards for the sidebar: board, list and name, and the Figma links in their description
-// and attachments; and whole boards for the board
+// Trello cards for the sidebar: board, list and name, and the Figma links in their description,
+// comments and attachments; and whole boards for the board
 // (ctrl-a t), asked of Trello's API with a key and token read from 1Password (`op`)
 // once per Herdr run and kept only in memory (copies of jj-spaces share it).
 // What to link and where the key and token are: shared("jj-links"), set in the
@@ -31,7 +31,7 @@ async function credentials(cfg) {
   return auth;
 }
 
-export const figmaOf = (c) => [...new Set([...figmaIn(c.desc), ...(c.attachments ?? []).map((a) => figmaUrl(a.url)).filter(Boolean)])];
+export const figmaOf = (c) => [...new Set([...figmaIn([c.desc, ...(c.actions ?? []).map((a) => a.data?.text)].filter(Boolean).join("\n")), ...(c.attachments ?? []).map((a) => figmaUrl(a.url)).filter(Boolean)])];
 
 // Each card's state. Throws OpError when 1Password won't say, or Trello refuses
 // the key and token; anything else (offline) throws plainly.
@@ -42,7 +42,7 @@ export async function fetchCards(urls, cfg) {
   const items = {};
   for (const url of urls) {
     const short = url.split("/").pop();
-    const r = await fetch(`https://api.trello.com/1/cards/${short}?fields=name,closed,dueComplete,idShort,desc&board=true&board_fields=name&list=true&list_fields=name&attachments=true&attachment_fields=url`, { headers });
+    const r = await fetch(`https://api.trello.com/1/cards/${short}?fields=name,closed,dueComplete,idShort,desc&board=true&board_fields=name&list=true&list_fields=name&attachments=true&attachment_fields=url&actions=commentCard&actions_limit=50`, { headers });
     if (r.status === 401) {
       const why = (await r.text()).trim();
       // A board this token's member can't see: only that card stays unknown.
