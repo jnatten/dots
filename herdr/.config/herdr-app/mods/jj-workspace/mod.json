@@ -1,5 +1,7 @@
 {
   "place": "none",
+  "title": "jj workspaces",
+  "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 1040, "height": 0.75 },
   "cloned_from": {
     "name": "worktree",
     "version": "0.1.15"

@@ -47,6 +47,7 @@ import { commandMark, commandsDue, commandsInit, spaceCommand, terminalList } fr
 import { branchTitle, publishNames } from "./names.js";
 import { detailsDue, publishTracked, trackedDue, trackedInit, trackedSection, trackedUrls } from "./tracked.js";
 import { foldAll, foldArrow, foldCount, hoverOn, isFolded, unfoldAll } from "./fold.js";
+import { workspacesDue, workspacesInit } from "./workspaces.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -215,6 +216,7 @@ export default class Spaces extends View {
     this.hoverRow = null; // the tree row hovered (fold.js), for its arrow
     commandsInit(this);
     trackedInit(this);
+    workspacesInit(this);
     // The open board (shared("board.open"), which ctrl-a t closes) from a previous run is gone;
     // one still open through a reload says so again (board.js).
     setShared("board.open", null);
@@ -283,6 +285,7 @@ export default class Spaces extends View {
     this.boardDue(now, cx);
     this.treeDue();
     commandsDue(this, now, ps, cx);
+    workspacesDue(this, ps, cx);
   }
 
   // The agents list's block hidden while the tree shows its agents, and back on the rail.

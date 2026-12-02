@@ -90,6 +90,7 @@ const DESCRIBE = {
 
   "mod.open:jj-picker": [FIND, "Go to a tab"],
   "mod.open:jj-open": [FIND, "Open a recent folder as a space, tab or pane"],
+  "mod.open:jj-workspace": [FIND, "Pick a jj workspace: go to it, preview its jj lb, delete it"],
 
   "app.palette": [APP, "Command palette"],
   "app.settings": [APP, "Settings"],

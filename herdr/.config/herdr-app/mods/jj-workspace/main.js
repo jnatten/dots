@@ -1,92 +1,23 @@
-// jj workspace dialog: { space, action: "new" | "open" | "remove" } or
-// { folder, machine } for a repo without a space; optional { name, tab, argv }.
-// A folder in a git repo without jj goes to the worktree dialog instead.
+// jj workspace dialog: { space, action: "new" | "remove" } or { folder, machine } for a repo
+// without a space; optional { name, tab, argv }. A folder in a git repo without jj goes to the
+// worktree dialog instead. With no action, or "open", the workspace picker (picker.js).
+// { action: "remove", closed: true } is jj-spaces' question when a workspace's last pane closed.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, spaces, panes, exec, home, readTextFile } from "herdr";
-
-// Where a space is now: its first terminal's live folder, else where it was made.
-function place(s, all = panes()) {
-  if (!s) return null;
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return all.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || null;
-}
-
-// New workspaces come from Claude Code's WorktreeCreate hook, as `claude --worktree`
-// and Claude desktop make theirs: <main workspace>/.claude/worktrees/<name>.
-const HOOK = (home) => `${home}/.claude/hooks/jj-workspace.sh`;
-// Home as ~ (git says C:/Users/x where Windows says C:\Users\x).
-const tilde = (path, userHome) => {
-  const [p, h] = [path, userHome].map((s) => s.replace(/\\/g, "/"));
-  return p.startsWith(h) ? `~${p.slice(h.length)}` : path;
-};
-const slug = (name) => name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-const ago = (s) => {
-  const d = Date.now() / 1000 - s;
-  return d < 3600 ? `${Math.max(1, Math.round(d / 60))}m` : d < 86400 ? `${Math.round(d / 3600)}h` : d < 86400 * 60 ? `${Math.round(d / 86400)}d` : `${Math.round(d / 86400 / 30)}mo`;
-};
-const normalize = (path) =>
-  path
-    .split("/")
-    .reduce((out, part) => (part === ".." ? out.slice(0, -1) : part === "." || (part === "" && out.length) ? out : [...out, part]), [])
-    .join("/");
-
-const LIST = String.raw`name ++ "\t" ++ if(root, root.absolute()) ++ "\t" ++ if(target.current_working_copy(), "*") ++ "\t" ++ target.committer().timestamp().format("%s") ++ "\t" ++ target.description().first_line() ++ "\n"`;
-
-// Every workspace of a repo, the main one first, then the most recently
-// snapshotted: { name, path, main, current, at, about }.
-async function workspaces(repo, on) {
-  const r = await jj(repo.top, ["--ignore-working-copy", "workspace", "list", "-T", LIST], on);
-  if (!r.ok) return [];
-  return r.out
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [name, path, current, at, ...about] = line.split("\t");
-      return { name, path, main: path === repo.main, current: current === "*", at: Number(at) || 0, about: about.join("\t") };
-    })
-    .sort((a, b) => b.main - a.main || b.at - a.at);
-}
-
-// The space showing a workspace: its first terminal is in it (the deepest workspace wins).
-function spaceOf(path, all, on, spaceList, paneList) {
-  const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
-  return spaceList.find((s) => (s.machine ?? null) === (on ?? null) && (() => {
-    const at = place(s, paneList)?.replace(/\\/g, "/");
-    if (!at || !inside(at, path)) return false;
-    return !all.some((c) => c.path !== path && c.path.length > path.length && inside(at, c.path));
-  })());
-}
-
-async function jj(cwd, args, on, timeout) {
-  const r = await exec("jj", ["--color=never", "--no-pager", ...args], { cwd, on, ...(timeout === undefined ? {} : { timeout }) });
-  return { ok: r.code === 0, out: (r.stdout ?? "").trim(), err: (r.stderr || r.stdout || "").trim() };
-}
-
-const ok = async (cmd, args, on) => (await exec(cmd, args, { on })).code === 0;
-
-// The repo a folder belongs to: its workspace's root, the main workspace's
-// root and name, and whether the folder is in another workspace. null outside jj.
-async function repoOf(folder, on) {
-  const top = await jj(folder, ["--ignore-working-copy", "workspace", "root"], on);
-  if (!top.ok) return null;
-  // Another workspace's .jj/repo is a file naming the main one's, relative to its .jj.
-  const store = (await ok("test", ["-f", `${top.out}/.jj/repo`], on)) ? (await readTextFile(`${top.out}/.jj/repo`, { on }).catch(() => null))?.trim() : null;
-  const main = store ? normalize(store.startsWith("/") ? store : `${top.out}/.jj/${store}`).replace(/\/\.jj\/repo$/, "") : top.out;
-  return { top: top.out, main, name: main.split("/").pop(), linked: main !== top.out };
-}
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { run, props, closeOverlay, openOverlay, theme, spaces, panes, exec, home } from "herdr";
+import { HOOK, askRemove, closeIn, openIn, place, repoOf, slug, spaceOf, tilde, workspaces } from "./repo.js";
+import { pickInit, pickRender } from "./picker.js";
 
 export default class JjWorkspace extends View {
   init(_props, cx) {
+    this.picking = !props()?.action || props().action === "open";
+    if (this.picking) return pickInit(this, cx);
     this.on = this.space()?.machine;
     this.userHome = this.on ? null : home();
-    this.opening = props()?.action === "open";
     this.text = props()?.name ?? "";
-    this.list = undefined; // open: the workspaces, once read
-    this.at = 0;
-    this.input = InputState.new({ value: this.text, placeholder: this.opening ? "filter workspaces" : "workspace name" });
-    this.input.on("change", (_e, cx) => { this.text = this.input.value(); this.error = ""; this.at = 0; cx.notify(); });
+    this.input = InputState.new({ value: this.text, placeholder: "workspace name" });
+    this.input.on("change", (_e, cx) => { this.text = this.input.value(); this.error = ""; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.go(cx));
     this.inputFocused = true;
     this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
@@ -110,7 +41,6 @@ export default class JjWorkspace extends View {
         // The repo is set last: Enter does nothing until it is known.
         const repo = await repoOf(this.folder, this.on);
         if (!repo && (await exec("git", ["rev-parse", "--show-toplevel"], { cwd: this.folder, on: this.on })).code === 0) return this.toWorktree();
-        if (repo && this.opening) this.list = (await workspaces(repo, this.on)).filter((w) => w.path);
         this.repo = repo;
         cx.notify();
         // The list (and with it the filter input) only mounts once loading is
@@ -135,7 +65,7 @@ export default class JjWorkspace extends View {
   toWorktree() {
     const { overlay: _, ...rest } = props();
     this.close();
-    openOverlay({ mod: "worktree", kind: "dialog", ...(this.opening ? { width: 560, height: 480 } : { width: 460, height: 280 }), props: rest });
+    openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: rest });
   }
 
   go(cx) {
@@ -174,127 +104,35 @@ export default class JjWorkspace extends View {
     return "";
   }
 
-  shown() {
-    const f = this.text.trim().toLowerCase();
-    return (this.list ?? []).filter((c) => !f || `${c.name} ${c.about} ${c.path}`.toLowerCase().includes(f));
-  }
-
   show(c, all) {
     const s = spaceOf(c.path, all, this.on, spaces(), panes());
     if (s) run("space.select", { id: s.id });
     else run("space.new", { folder: c.path, machine: this.on ?? "" });
   }
 
-  open(c) {
-    if (!c) return;
-    this.close();
-    this.show(c, this.list);
-  }
-
+  // In the background (jj-spaces' sidebar runs `jj ws-rm`), after closing what's open in it.
   async remove() {
-    const s = this.space();
-    const current = (await workspaces(this.repo, this.on)).find((w) => w.current);
+    const all = await workspaces(this.repo, this.on);
+    const current = all.find((w) => w.current);
     if (!current) return "Couldn't find this workspace in jj workspace list.";
-    const stale = await jj(this.repo.top, ["--quiet", "workspace", "update-stale"], this.on, 600_000);
-    if (!stale.ok) return stale.err || "jj workspace update-stale failed.";
-    // Terminals first: a shell sitting in the folder keeps it busy on Windows.
-    const top = this.repo.top;
-    const ps = panes();
-    for (const x of spaces()) {
-      const at = (x.machine ?? null) === (this.on ?? null) && place(x, ps)?.replace(/\\/g, "/");
-      if (x.id === s?.id || (at && (at === top || at.startsWith(`${top}/`)))) run("space.close", { id: x.id, confirmed: true });
-    }
-    const r = await jj(this.repo.main, ["ws-rm", current.name], this.on, 600_000);
-    return r.ok ? "" : r.err || "jj ws-rm failed.";
+    askRemove([{ on: this.on ?? null, main: this.repo.main, root: current.path, name: current.name }]);
+    closeIn(openIn(current.path, all.filter((w) => w.path), this.on, spaces(), panes()), spaces(), panes());
+    return "";
   }
 
   key(e, cx) {
     if (e.key === "escape") return this.close();
-    if (this.opening) {
-      const n = this.shown().length;
-      if (e.key === "enter") this.open(this.shown()[this.at]);
-      else if ((e.key === "down" || e.key === "up") && n) this.at = (this.at + (e.key === "down" ? 1 : n - 1)) % n;
-      else return;
-      cx.stop_propagation();
-      return cx.notify();
-    }
     if (e.key === "enter" && props()?.action === "remove") return this.go(cx);
   }
 
-  renderOpen(t) {
-    const r = this.repo;
-    const rows = this.shown();
-    const all = this.list ?? [];
-    const spaceList = spaces();
-    const paneList = panes();
-    const row = (c, i) => {
-      const on = i === this.at;
-      const there = spaceOf(c.path, all, this.on, spaceList, paneList);
-      const path = tilde(c.path, this.userHome ?? "");
-      return v_flex()
-        .id(`ws-${i}`)
-        .flex_none()
-        .h(44)
-        .px(10)
-        .justify_center()
-        .rounded(7)
-        .cursor_pointer()
-        .when(on, (el) => el.bg(t.selected))
-        .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-        .on_click(() => this.open(c))
-        .child(
-          h_flex()
-            .gap(8)
-            .items_center()
-            .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(c.name))
-            .when(c.main, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("main workspace")))
-            .when(Boolean(there), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("open")))
-            .when(!there && c.at > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(c.at)))),
-        )
-        .child(div().truncate().text_size(11.5).text_color(t.dim).child(c.about ? `${c.about} \u00b7 ${path}` : path));
-    };
-    const count = rows.length === all.length ? `${all.length} workspaces` : `${rows.length}/${all.length} workspaces`;
-    return v_flex()
-      .id("workspace")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
-      .size_full()
-      .p(16)
-      .gap(10)
-      .bg(t.popover)
-      .text_size(13)
-      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Open jj workspace${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
-      .when(r === undefined || (r && this.list === undefined), (el) => el.child(div().text_color(t.muted).child("\u2026")))
-      .when(r === null, (el) => el.child(div().text_color(t.muted).child(this.error || `${this.folder ? tilde(this.folder, this.userHome ?? "") : "This folder"} is not in a jj repository.`)))
-      .when(Boolean(r && this.list), (el) =>
-        el
-          .child(Input.new(this.input).h(32).px(10).items_center().rounded(6).border(1).border_color(this.inputFocused ? t.accent : t.input).bg(t.background).text_color(t.foreground))
-          .child(
-            div()
-              .relative()
-              .flex_1()
-              .min_h(0)
-              .child(
-                v_flex()
-                  .id("ws-list")
-                  .size_full()
-                  .overflow_y_scroll()
-                  .children(rows.map(row))
-                  .when(rows.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child("No matching workspaces."))),
-              )
-              .child(Scrollbar.vertical("ws-list").absolute().inset_0()),
-          ),
-      )
-      .child(h_flex().justify_end().text_size(11).text_color(t.dim).child("\u2191\u2193 choose \u00b7 \u21b5 open \u00b7 esc close"));
-  }
-
   render(cx) {
+    if (this.picking) return pickRender(this, cx);
     const t = theme();
-    if (this.opening) return this.renderOpen(t);
     const remove = props()?.action === "remove";
+    const closed = remove && props()?.closed;
     const s = this.space();
     const r = this.repo;
-    const title = remove ? `Remove jj workspace ${s?.name || (r?.top.split("/").pop() ?? "")}?` : `New jj workspace${r ? ` of ${r.name}` : ""}`;
+    const title = remove ? `${closed ? "Delete" : "Remove"} jj workspace ${s?.name || (r?.top.split("/").pop() ?? "")}?` : `New jj workspace${r ? ` of ${r.name}` : ""}`;
     const detail =
       r === undefined
         ? "…"
@@ -303,7 +141,7 @@ export default class JjWorkspace extends View {
           : remove
             ? !r.linked
               ? "This is the repository's main workspace, which jj can't remove."
-              : `${s?.id ? "Closes the space and deletes" : "Deletes"} ${tilde(r.top, this.userHome)}. Its working copy is snapshotted first, so its changes stay in jj log.`
+              : `${closed ? "Its last pane closed. " : ""}${s?.id ? "Closes the space and deletes" : "Deletes"} ${tilde(r.top, this.userHome)} in the background. Its working copy is snapshotted first, so its changes stay in jj log.`
             : `A new space on a workspace in ${tilde(r.main, this.userHome)}/.claude/worktrees/, made by Claude Code's WorktreeCreate hook like \`claude --worktree\`. A name already in use opens that workspace.`;
     const blocked = !r || (remove && !r.linked);
     return v_flex()
@@ -339,7 +177,7 @@ export default class JjWorkspace extends View {
           .text_color(t.dim)
           .gap(6)
           .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
-          .child(this.busy ? "working…" : blocked ? "esc close" : remove ? "↵ remove · esc cancel" : "↵ create · esc cancel"),
+          .child(this.busy ? "working…" : blocked ? "esc close" : closed ? "↵ delete · esc keep" : remove ? "↵ remove · esc cancel" : "↵ create · esc cancel"),
       );
   }
 }

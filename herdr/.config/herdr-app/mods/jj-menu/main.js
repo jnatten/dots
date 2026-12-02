@@ -227,7 +227,7 @@ export default class Menu extends View {
     if (!it) return;
     if (it[1] === "filter") return (toggle(it[2]), cx.notify());
     closeOverlay(props()?.overlay);
-    if (it[1] === "worktree" || it[1] === "jj-workspace") openOverlay({ mod: it[1], kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
+    if (it[1] === "worktree" || it[1] === "jj-workspace") openOverlay({ mod: it[1], kind: "dialog", ...(it[2].action !== "open" ? { width: 440, height: 260 } : it[1] === "jj-workspace" ? { width: 1040, height: 646 } : { width: 560, height: 480 }), props: it[2] });
     else if (it[1] === "waiting") askWaiting(it[2].space, it[2].waiting);
     else if (it[1] === "folder-dialog") folderDialog(it[2]);
     else if (it[1] === "folder-op") askFolders(it[2]);

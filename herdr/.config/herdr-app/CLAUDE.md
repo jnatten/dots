@@ -107,6 +107,24 @@ its terminal fetches, makes the worktree and moves it there before it becomes Cl
 `startNew` and its `BOOT` script, with `branch`, `pull` for a fork's PR, or `text` to look for). A GitHub URL goes to that repo's
 checkout (`shared("board.places")`), the rest to the shown space's repo.
 
+cmd-j (ctrl-a j, and the menus' "Open jj workspace") is the jj workspace picker
+(`mods/jj-workspace/picker.js`, the jj-workspace mod with no action or `open`): every workspace of
+the sidebar folders' repos on the shown space's machine, and of the focused terminal's repo first
+when no folder holds it, each repo under its folder's name and color. A row says what's open in it
+(the terminal panes whose folder is in it and in no deeper workspace, `openIn` in `repo.js`): a bot
+in the most urgent agent's color and a terminal glyph, with counts. Beside the list is the selected
+workspace's `jj lb` (`jj -R <root> lb --ignore-working-copy --color=always`, plain `jj log` where the
+alias isn't defined), its ANSI colors drawn as runs by `ansi.js`. ↵ goes to its pane (focused, else
+in a shown tab, else the most urgent agent) or makes a new space there; ⌘↵ a tab, ⇧↵ a pane. ⌃X
+deletes the selected workspace after a confirm in the footer (closing what's open in it), ⌃⇧X every
+one shown with nothing open. Deleting is the spaces sidebar's (`mods/jj-spaces/workspaces.js`): the
+picker and the remove dialog ask through `shared("workspaces.rm.ask")` (`askRemove` in `repo.js`)
+and the sidebar runs `jj ws-rm` one at a time per repo, with `shared("workspaces.removing")` saying
+which rows are "deleting" and `shared("workspaces.removed")` telling the picker to list again; a
+failure is a toast. The sidebar also asks whether to delete a workspace when the last pane in it
+closes in the window you're in (its terminal ended, not parked or moved): the remove dialog with
+`{ closed: true }`.
+
 ctrl-a m (or an agent's menu) moves a Claude session to another machine: jj-sessions' move
 dialog (`mods/jj-sessions/move.js`) maps its folder there through the sidebar folders' paths
 (`mapPath` in `sessions.js`), copies its transcript, subagents', rewind checkpoints and todos
@@ -186,7 +204,7 @@ picker on the jj layout, `layouts/.state`) keeps graphite's terminal colors and 
 deeper popover, softer borders and a periwinkle accent. The menus share `mods/jj-spaces/ui.js`: a
 search bar over a hairline (`searchBar`), small section heads, rows lit with a faint accent (`lit`,
 `rowFrame`) and a footer of keycaps (`footer`, `keys`, which turns "↵ open · ^D ^U half page" into
-keycaps and words). jj-sessions, jj-open, jj-menu, jj-spacing, jj-picker and jj-help keep a copy:
+keycaps and words). jj-sessions, jj-open, jj-menu, jj-spacing, jj-picker, jj-help and jj-workspace keep a copy:
 change jj-spaces' and copy it over, as with `agent-parts.js`.
 
 ## Working on mods
