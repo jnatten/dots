@@ -17,6 +17,7 @@ import { OpError, fetchBoard, linkSettings } from "./trello.js";
 import { boardRepos, boardSettings, fetchIssues, fetchPrs, startOf } from "./board-data.js";
 import { askTrack } from "./tracked.js";
 import { boardInfo, connectedMark, connections, ended, statusOf } from "./pr-status.js";
+import { footer, lit } from "./ui.js";
 
 const FRESH = 2 * 60000;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -442,9 +443,9 @@ function rowBase(id, on, t) {
     .px(10)
     .gap(10)
     .items_center()
-    .rounded(7)
+    .rounded(8)
     .cursor_pointer()
-    .when(on, (el) => el.bg(t.selected))
+    .when(on, (el) => el.bg(lit(t)))
     .when(!on, (el) => el.hover((s) => s.bg(t.hover)));
 }
 
@@ -466,9 +467,9 @@ function prRow(view, p, i, on, t, con, wide) {
     .id(`pr-${p.url}`)
     .flex_none()
     .px(10)
-    .rounded(7)
+    .rounded(8)
     .cursor_pointer()
-    .when(on, (el) => el.bg(t.selected))
+    .when(on, (el) => el.bg(lit(t)))
     .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
     .tooltip(st.tip)
     .on_click((e, cx) => select(view, "prs", { url: p.url, i }, e, cx, p));
@@ -679,10 +680,10 @@ export function boardRender(view) {
     return memory.data.prs || n ? n : null;
   };
   const countOf = (x) => (x.id === "prs" ? prCount() : x.id === "issues" ? memory.data.issues?.issues.length : memory.data[x.id]?.lists.reduce((s, l) => s + l.cards.length, 0));
-  const tabEl = (x, i) => h_flex().id(`tab-${x.id}`).flex_none().gap(6).px(10).py(4).rounded(6).cursor_pointer()
+  const tabEl = (x, i) => h_flex().id(`tab-${x.id}`).flex_none().gap(6).px(10).py(5).rounded(7).cursor_pointer()
     .text_color(x.id === tab.id ? t.foreground : t.muted)
-    .when(x.id === tab.id, (el) => el.bg(t.selected))
-    .when(x.id !== tab.id, (el) => el.hover((s) => s.bg(t.hover)))
+    .when(x.id === tab.id, (el) => el.bg(lit(t)))
+    .when(x.id !== tab.id, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
     .on_click((_e, cx) => { showTab(view, x.id); view.note = ""; cx.notify(); })
     .when(x.board, (el) => el.child(svg(GH["trello-open"].icon).size(12).text_color(pick(GH["trello-open"].color, dark))))
     .child(x.name)
@@ -709,22 +710,18 @@ export function boardRender(view) {
     .size_full()
     .max_w(MAX_WIDTH)
     .min_h(0)
-    .p(16)
-    .gap(10)
-    .rounded(10)
+    .rounded(14)
     .border_1()
     .border_color(t.border)
-    .shadow_lg()
+    .shadow_2xl()
     .bg(t.popover)
     .text_size(13)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .child(h_flex().flex_none().gap(4).items_center()
-      .child(h_flex().flex_1().min_w(0).gap(4).items_center().overflow_hidden().children(tabs.map(tabEl)))
+    .child(h_flex().h(50).flex_none().px(12).gap(4).items_center().border_b_1().border_color(t.border)
+      .child(h_flex().flex_1().min_w(0).gap(2).items_center().overflow_hidden().font_medium().children(tabs.map(tabEl)))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(status)))
-    .child(body)
-    .child(h_flex().flex_none().gap(12).items_center().text_size(11).text_color(t.dim)
-      .child(div().flex_1().min_w(0).truncate().text_color(view.note ? t.muted : t.dim).child(notes.join(" · ")))
-      .child(div().flex_none().child(hint)))
+    .child(v_flex().flex_1().min_h(0).px(12).py(10).child(body))
+    .child(footer(t, hint, notes.join(" · ")))
     .when(Boolean(view.picker), (el) => el.child(pickerPanel(view, t, dark)));
   return h_flex()
     .id("board")

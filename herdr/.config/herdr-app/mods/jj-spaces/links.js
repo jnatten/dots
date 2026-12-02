@@ -11,11 +11,12 @@
 // A jj-spaces overlay with props { link: spaceId, agent?: terminalAddress }.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, theme, spaces, panes, agents, terminals, exec, shared, setShared } from "herdr";
 import { badge, expand, githubRepo, openPrs, openUrl, resolve } from "./github.js";
 import { linkSettings } from "./trello.js";
 import { editLinks, forgetHistory, linksOf, split } from "./docs.js";
+import { footer, lit, searchBar, sectionHead } from "./ui.js";
 
 const spaceOf = () => spaces().find((s) => s.id === props()?.link);
 const agentOf = () => agents().find((a) => a.address === props()?.agent);
@@ -205,14 +206,14 @@ export function linkRender(view) {
 
   const base = (r, i) => h_flex()
     .id(`${r.pr ? "open" : "link"}-${r.url}`)
-    .h(30)
-    .px(8)
-    .gap(8)
+    .h(34)
+    .px(10)
+    .gap(10)
     .flex_none()
     .items_center()
-    .rounded(7)
+    .rounded(8)
     .cursor_pointer()
-    .when(i === view.at, (el) => el.bg(t.selected))
+    .when(i === view.at, (el) => el.bg(lit(t)))
     .when(i !== view.at, (el) => el.hover((el) => el.bg(t.hover)));
   const linkedRow = (r, i) => base(r, i)
     .when(r.hidden, (el) => el.opacity(0.5))
@@ -235,7 +236,7 @@ export function linkRender(view) {
     .child(div().w(52).flex_none().child(badge(r.url, { [r.url]: r.pr }, t, `open-badge-${r.url}`)))
     .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.pr.title))
     .child(div().flex_none().max_w(200).truncate().text_size(11).text_color(t.dim).child(r.pr.mine ? r.pr.branch : `${r.pr.author} · ${r.pr.branch}`));
-  const header = (label) => h_flex().h(26).px(8).pt(6).flex_none().items_center().text_size(11).text_color(t.dim).child(label);
+  const header = (label) => sectionHead(t, ...label.split(" · "));
 
   const children = [];
   view.childOf = [];
@@ -256,7 +257,7 @@ export function linkRender(view) {
     : /^#?\d+$/.test(text) ? `${text.replace(/^#?/, "#")} isn't here: ↵ looks it up on GitHub.`
     : "Nothing matches.";
 
-  const hint = view.busy ? "looking it up…" : [
+  const hint = view.busy ? "" : [
     view.rows.length > 1 ? "↑↓ choose" : "",
     selected?.pr ? "↵ link" : selected ? "↵ open" : text ? "↵ look up" : "",
     selected && !selected.pr && !selected.owner ? "^L link" : "",
@@ -281,18 +282,14 @@ export function linkRender(view) {
       cx.notify();
     })
     .size_full()
-    .p(16)
-    .gap(10)
     .bg(t.popover)
     .text_size(13)
-    .child(div().flex_none().truncate().font_semibold().text_color(t.foreground)
-      .child(agent ? `Links of ${agent.pane ? nameOf(agent) : "the agent"}${s ? ` in ${spaceName(s)}` : ""}` : `Links${s ? ` of ${spaceName(s)}` : ""}`))
-    .child(Input.new(view.input).h(32).px(10).flex_none().items_center().rounded(6).border(1).border_color(t.accent).bg(t.background).text_color(t.foreground))
-    .when(Boolean(view.error), (el) => el.child(div().flex_none().text_color(t.blocked).child(view.error)))
-    .child(v_flex().id("link-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(view.scroll)
+    .child(h_flex().h(40).flex_none().px(16).items_center().border_b_1().border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground)
+        .child(agent ? `Links of ${agent.pane ? nameOf(agent) : "the agent"}${s ? ` in ${spaceName(s)}` : ""}` : `Links${s ? ` of ${spaceName(s)}` : ""}`)))
+    .child(searchBar(t, view.input))
+    .child(v_flex().id("link-list").flex_1().min_h(0).px(6).py(4).overflow_y_scrollbar().track_scroll(view.scroll)
       .children(children)
       .when(empty, (el) => el.child(div().p(8).text_color(t.dim).child(why))))
-    .child(h_flex().flex_none().justify_end().gap(6).text_size(11).text_color(t.dim)
-      .when(view.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
-      .child(hint));
+    .child(footer(t, hint, view.busy ? "looking it up…" : null, view.error));
 }

@@ -23,6 +23,7 @@ open(sys.argv[2], "w").write(json.dumps(state, indent=2) + "\n")
 EOF
 for f in keys.json jj-settings.json jj-state.json CLAUDE.md; do ln -sfn "$main/$f" "$dir/$f"; done
 ln -sfn "$main/layouts/jj.json" "$dir/layouts/jj.json"
+mkdir -p "$dir/themes" && ln -sfn "$main/themes/jj.json" "$dir/themes/jj.json"
 for m in "$main"/mods/jj-*; do ln -sfn "$m" "$dir/mods/$(basename "$m")"; done
 
 python3 - "$main/settings.json" "$dir/settings.json" <<'EOF'

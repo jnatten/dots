@@ -17,13 +17,14 @@
 // sidebar draws its spaces (folderTint).
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, spaces, panes, machines, theme, settings, shared, setShared, props, run, exec, hc, home, readTextFile, closeOverlay, openOverlay } from "herdr";
 import { base, ago, worktree, label, place, missing, resume, bring, facts, script } from "./sessions.js";
 import { GH, taskInit, taskRender } from "./tasks.js";
 import { moveInit, moveRender } from "./move.js";
 import { reviewInit, reviewRender } from "./review.js";
 import { peekInit, peekRender } from "./peek.js";
+import { HEAD, ROW, footer, rowFrame, searchBar, sectionHead } from "./ui.js";
 
 const LIST = 440;
 const ROW_TWO = 46;
@@ -402,17 +403,7 @@ export default class Sessions extends View {
         .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? ""))));
       const update = kind === "open" ? s.update : null;
       const pr = kind === "pr" ? (shared("board.places") ?? {})[s.it.repo?.toLowerCase()]?.[0] : null;
-      return h_flex()
-        .id(`ss-${kind}-${s.id}`)
-        .h(update ? ROW_TWO : 32)
-        .flex_none()
-        .px(10)
-        .gap(9)
-        .items_center()
-        .rounded(7)
-        .cursor_pointer()
-        .when(on, (el) => el.bg(t.selected))
-        .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
+      return rowFrame(t, `ss-${kind}-${s.id}`, on, update ? ROW_TWO : ROW)
         .on_click((e, cx) => this.go({ kind, s }, cx, e.modifiers.shift, e.modifiers.platform))
         .child(h_flex().w(14).flex_none().justify_center().child(icon))
         .child(update ? v_flex().flex_1().min_w(0).child(main.w_full()).child(div().truncate().text_size(11.5).text_color(t.dim).child(update)) : main)
@@ -426,17 +417,17 @@ export default class Sessions extends View {
     let n = 0;
     for (const { name, kind, list, total, loading } of sections) {
       if (!list.length && !loading) continue;
-      children.push(h_flex().h(26).px(10).pt(6).flex_none().items_center().text_size(11).text_color(t.dim).child(loading ? `${name} · loading…` : `${name} · ${total > list.length ? `${list.length} of ${total}` : list.length}`));
+      children.push(sectionHead(t, name, loading ? "loading…" : total > list.length ? `${list.length} of ${total}` : list.length));
       for (const s of list) {
         this.childOf[n] = children.length;
         children.push(row(kind === "waiting" ? s.kind : kind, s, n++));
       }
     }
     const empty = items.length === 0 && !sections.some((s) => s.loading);
-    const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * 26 + items.reduce((sum, it) => sum + (it.kind === "open" && it.s.update ? ROW_TWO : 32), 0));
+    const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * HEAD + items.reduce((sum, it) => sum + (it.kind === "open" && it.s.update ? ROW_TWO : ROW), 0)) + 8;
     const past = selected?.s;
     const resuming = past && [this.goneOf(past) ? this.goneHint(past, "↵", "⇧↵") : `↵ resume${past.machine ? ` on ${past.machine}` : ""}`, past.machine && "⌘↵ bring here"].filter(Boolean).join(" · ");
-    const hint = this.busy ? "resuming…" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");
+    const hint = this.busy ? "" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");
     return v_flex()
       .id("sessions")
       .track_focus(this.handle)
@@ -455,7 +446,7 @@ export default class Sessions extends View {
           this.peek(selected);
           return cx.stop_propagation();
         }
-        const page = ctrl && (e.key === "d" || e.key === "u") ? Math.max(1, Math.floor(height / 2 / 32)) * (e.key === "d" ? 1 : -1) : 0;
+        const page = ctrl && (e.key === "d" || e.key === "u") ? Math.max(1, Math.floor(height / 2 / ROW)) * (e.key === "d" ? 1 : -1) : 0;
         if (down && count) this.at = (this.at + 1) % count;
         else if (up && count) this.at = (this.at + count - 1) % count;
         else if (page && count) this.at = Math.max(0, Math.min(count - 1, this.at + page));
@@ -466,36 +457,21 @@ export default class Sessions extends View {
       })
       .w_full()
       .min_h(0)
-      .p(18)
-      .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Sessions"))
-      .child(
-        h_flex()
-          .h(36)
-          .flex_none()
-          .px(10)
-          .gap(8)
-          .items_center()
-          .rounded(9)
-          .border_1()
-          .border_color(t.accent)
-          .bg(t.background)
-          .child(svg(ICON("search")).size(15).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
-      )
+      .child(searchBar(t, this.input, "Sessions"))
       .child(
         v_flex()
           .id("ss-list")
           .h(height)
           .flex_none()
+          .px(6)
+          .py(4)
           .overflow_y_scrollbar()
           .track_scroll(this.scroll)
           .children(children)
           .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child("No matching sessions."))),
       )
-      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(h_flex().justify_end().text_size(11).text_color(t.dim).child([hint, "esc close"].filter(Boolean).join(" · ")));
+      .child(footer(t, [hint, "esc close"].filter(Boolean).join(" · "), this.busy ? "resuming…" : null, this.error));
   }
 }

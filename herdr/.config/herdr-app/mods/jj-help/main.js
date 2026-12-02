@@ -4,8 +4,9 @@
 // Keys bound to one action share a row; numbered ones (tab 1–9, space 1–9) fold into one.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState } from "gpui-base";
 import { keys, commands, props, closeOverlay, theme } from "herdr";
+import { searchBar } from "./ui.js";
 
 const CLAUDE = "Claude, tasks and links";
 const SPACES = "Spaces";
@@ -205,26 +206,17 @@ export default class Help extends View {
       })
       .size_full()
       .min_h(0)
-      .p(18)
-      .gap(14)
       .bg(t.popover)
       .text_size(12)
-      .child(
-        h_flex()
-          .h(22)
-          .items_center()
-          .justify_between()
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Keybinds"))
-          .child(div().id("help-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Esc")),
-      )
-      .child(Input.new(this.input).h(36).flex_none().px(10).rounded(9).border_1().border_color(t.accent).bg(t.background).text_size(12.8).text_color(t.foreground))
+      .child(searchBar(t, this.input, "Keybinds"))
       .child(
         v_flex()
           .id("help-list")
           .flex_1()
           .min_h(0)
           .overflow_y_scrollbar()
-          .py(2)
+          .px(16)
+          .py(12)
           .gap(10)
           .when(!rows.length, (el) => el.child(div().px(8).text_color(t.dim).child("No key does that.")))
           .children(

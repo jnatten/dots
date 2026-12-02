@@ -6,6 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
+import { lit } from "./ui.js";
 
 // jj-spaces/commands.js's SKIP.
 const SKIP = ["nvim", "vim", "vi", "hx", "emacs", "nano", "less", "man", "lazygit", "jjui", "tig", "gitui", "htop", "btop", "top", "k9s", "yazi", "ranger", "lf", "ssh", "mosh", "tmux", "zellij"];
@@ -76,7 +77,7 @@ export function commandsTab(view, t) {
     .items_center()
     .rounded(7)
     .cursor_pointer()
-    .when(i === view.command, (el) => el.bg(t.selected))
+    .when(i === view.command, (el) => el.bg(lit(t)))
     .when(i !== view.command, (el) => el.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx) => { view.command = i; toggle(r); cx.notify(); })
     .child(check(r.on))

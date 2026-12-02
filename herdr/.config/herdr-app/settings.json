@@ -1,5 +1,5 @@
 {
-  "zoom": 1.100000023841858,
+  "zoom": 1.0,
   "sounds": {
     "enabled": true
   },
@@ -9,5 +9,9 @@
   "terminal_scroll_speed": 1.0,
   "telemetry": false,
   "minimum_contrast": 1.0,
-  "option_as_alt": "left"
+  "option_as_alt": "left",
+  "theme": {
+    "light": "paper",
+    "dark": "jj"
+  }
 }

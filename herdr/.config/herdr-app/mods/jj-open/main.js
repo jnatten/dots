@@ -4,8 +4,9 @@
 // start Claude Code there in a new space (jj-open.claude, jj-open.claude-worktree).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { spaces, panes, machines, theme, props, run, exec, closeOverlay, nextCommand, shared } from "herdr";
+import { HEAD, ROW, footer, rowFrame, searchBar, sectionHead } from "./ui.js";
 
 const LIST = 440;
 const CAP = 100;
@@ -160,17 +161,7 @@ export default class Open extends View {
     const row = (r, i) => {
       const on = i === this.at;
       const tint = r.folder?.color ? (MARK[r.folder.color] ?? t[r.folder.color]) : t.dim;
-      return h_flex()
-        .id(r.typed ? "loc-typed" : `loc-${r.folder ? `${r.folder.id}-` : ""}${r.machine ?? ""}:${r.path}`)
-        .h(32)
-        .flex_none()
-        .px(10)
-        .gap(9)
-        .items_center()
-        .rounded(7)
-        .cursor_pointer()
-        .when(on, (el) => el.bg(t.selected))
-        .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
+      return rowFrame(t, r.typed ? "loc-typed" : `loc-${r.folder ? `${r.folder.id}-` : ""}${r.machine ?? ""}:${r.path}`, on)
         .on_click((_e, cx) => this.go(r, "space", cx))
         .child(h_flex().w(14).flex_none().justify_center().child(svg(ICON(r.typed ? "folder-plus" : "folder")).size(13).text_color(tint)))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.typed ? `Open ${r.path}` : r.folder ? r.folder.name : label(r.path)))
@@ -185,7 +176,7 @@ export default class Open extends View {
       if (!list.length && !loading) continue;
       if (name) {
         headers++;
-        children.push(h_flex().h(26).px(10).pt(6).flex_none().items_center().text_size(11).text_color(t.dim).child(loading ? `${name} · loading…` : `${name} · ${total > list.length ? `${list.length} of ${total}` : list.length}`));
+        children.push(sectionHead(t, name, loading ? "loading…" : total > list.length ? `${list.length} of ${total}` : list.length));
       }
       for (const r of list) {
         this.childOf[n] = children.length;
@@ -193,7 +184,7 @@ export default class Open extends View {
       }
     }
     const empty = items.length === 0 && !sections.some((s) => s.loading);
-    const height = Math.min(LIST, empty ? 40 : headers * 26 + items.length * 32);
+    const height = Math.min(LIST, empty ? 40 : headers * HEAD + items.length * ROW) + 8;
     const here = selected && (!cur || (selected.places ?? [selected]).some((p) => (p.machine ?? null) === (cur.machine ?? null)));
     const there = selected?.places?.[1];
     const hint = !selected ? "" : [here ? "↵ space · ⌘↵ tab · ⇧↵ pane" : "↵ space", there ? `⌥↵ on ${there.machine ?? "this computer"}` : "", "⌘⇧C claude · ⌥⇧C worktree", selected.typed || selected.folder ? "" : "^D forget"].filter(Boolean).join(" · ");
@@ -220,36 +211,21 @@ export default class Open extends View {
       })
       .w_full()
       .min_h(0)
-      .p(18)
-      .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Open location"))
-      .child(
-        h_flex()
-          .h(36)
-          .flex_none()
-          .px(10)
-          .gap(8)
-          .items_center()
-          .rounded(9)
-          .border_1()
-          .border_color(t.accent)
-          .bg(t.background)
-          .child(svg(ICON("search")).size(15).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
-      )
+      .child(searchBar(t, this.input, "Open"))
       .child(
         v_flex()
           .id("open-list")
           .h(height)
           .flex_none()
+          .px(6)
+          .py(4)
           .overflow_y_scrollbar()
           .track_scroll(this.scroll)
           .children(children)
           .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child("No matching folders."))),
       )
-      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(h_flex().justify_end().text_size(11).text_color(t.dim).child([hint, "esc close"].filter(Boolean).join(" · ")));
+      .child(footer(t, [hint, "esc close"].filter(Boolean).join(" · "), null, this.error));
   }
 }

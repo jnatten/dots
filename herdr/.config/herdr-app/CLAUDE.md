@@ -14,7 +14,7 @@ home folder, `~/.config/herdr-app`:
 `~/.config/herdr-app` is Herdr's own folder. Only the files in the dots package
 `~/dev/dots/herdr/.config/herdr-app` are this setup's: the `jj` layout, `keys.json`,
 `settings.json`, `jj-settings.json` (the spacing dialog's hints and links, which
-`jj-limits` keeps in sync with `shared()`), this file and the `mods/jj-*` mods. They're linked into Herdr's folder with
+`jj-limits` keeps in sync with `shared()`), this file, the `jj` theme (`themes/jj.json`) and the `mods/jj-*` mods. They're linked into Herdr's folder with
 `stow herdr --target ~` from `~/dev/dots`, so edit them in dots and run stow after
 adding a file. Everything else in `~/.config/herdr-app` is Herdr's: clone shipped
 mods and layouts (`mod.clone`, `layout.clone`) rather than editing them.
@@ -180,6 +180,14 @@ repos too), and a section in the session search after Waiting (⌃↵ there open
 the search opens the tasks list for it, which lists what it's connected to: the spaces whose links
 have it (`shared("github").shown.spaces`), the live agents (Claude's and others') and the ended
 sessions, then new ones to start, and last a row that opens the PR on GitHub (a card in Trello).
+
+The look: the `jj` theme (`themes/jj.json`, picked for dark mode in `settings.json` and by the theme
+picker on the jj layout, `layouts/.state`) keeps graphite's terminal colors and gives the panels a
+deeper popover, softer borders and a periwinkle accent. The menus share `mods/jj-spaces/ui.js`: a
+search bar over a hairline (`searchBar`), small section heads, rows lit with a faint accent (`lit`,
+`rowFrame`) and a footer of keycaps (`footer`, `keys`, which turns "↵ open · ^D ^U half page" into
+keycaps and words). jj-sessions, jj-open, jj-menu, jj-spacing, jj-picker and jj-help keep a copy:
+change jj-spaces' and copy it over, as with `agent-parts.js`.
 
 ## Working on mods
 

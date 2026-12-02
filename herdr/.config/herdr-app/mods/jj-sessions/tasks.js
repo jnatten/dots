@@ -11,9 +11,10 @@
 // picking one closes `parent` too.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, spaces, panes, theme, settings, shared, setShared, props, run, exec, closeOverlay, openOverlay } from "herdr";
 import { ago, base, bring, label, missing, resume, startNew, worktree } from "./sessions.js";
+import { footer, lit, searchBar, sectionHead } from "./ui.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 // jj-spaces/github.js's: GitHub's colors, [light, dark], Trello's blue and Figma's orange.
@@ -319,14 +320,14 @@ export function taskRender(view, t) {
   const line = (id, i, row) =>
     h_flex()
       .id(id)
-      .h(32)
+      .h(34)
       .flex_none()
       .px(10)
-      .gap(9)
+      .gap(10)
       .items_center()
-      .rounded(7)
+      .rounded(8)
       .cursor_pointer()
-      .when(i === view.at, (el) => el.bg(t.selected))
+      .when(i === view.at, (el) => el.bg(lit(t)))
       .when(i !== view.at, (el) => el.hover((st) => st.bg(t.hover)))
       .on_click((e, cx) => go(view, row, cx, e.modifiers.shift, e.modifiers.platform));
   const taskRow = (task, i, row) => {
@@ -378,7 +379,7 @@ export function taskRender(view, t) {
     children.push(div().px(10).pt(6).pb(4).text_size(12).text_color(t.dim).child(view.text.trim() ? "Nothing matching has it." : "No space, agent or session has had this yet."));
   for (const sec of secs) {
     const head = !only ? `${sec.name} · ${sec.rows.filter((r) => r.kind === "task").length}` : sec.rows[0]?.kind === "new" || sec.rows[0]?.kind === "page" ? sec.name : `${sec.name} · ${sec.rows.length}`;
-    children.push(h_flex().h(26).px(10).pt(6).flex_none().items_center().text_size(11).text_color(t.dim).child(head));
+    children.push(sectionHead(t, ...head.split(" · ")));
     for (const row of sec.rows) {
       view.childOf[n] = children.length;
       children.push(row.kind === "task" ? taskRow(row.task, n, row) : row.kind === "new" ? newRow(row, n, row) : row.kind === "space" ? spaceRow(row, n, row) : row.kind === "page" ? pageRow(row, n, row) : sessionRow(row.task, row.s, n, row));
@@ -410,30 +411,19 @@ export function taskRender(view, t) {
     })
     .size_full()
     .min_h(0)
-    .p(18)
-    .gap(10)
     .bg(t.popover)
     .text_size(13)
-    .child(div().text_size(15).font_semibold().text_color(t.foreground).truncate().child(it ? `${refOf(it)}${it.title ? ` ${it.title}` : ""}` : "Tasks"))
-    .child(
-      h_flex()
-        .h(36)
-        .flex_none()
-        .px(10)
-        .gap(8)
-        .items_center()
-        .rounded(9)
-        .border_1()
-        .border_color(t.accent)
-        .bg(t.background)
-        .child(svg(ICON("search")).size(15).text_color(t.dim))
-        .child(Input.new(view.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
-    )
+    .when(Boolean(it), (el) => el.child(h_flex().h(40).flex_none().px(16).gap(8).items_center().border_b_1().border_color(t.border)
+      .child(div().flex_none().text_size(12).text_color(t.dim).child(it ? refOf(it) : ""))
+      .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).child(it?.title ?? ""))))
+    .child(searchBar(t, view.input, it ? null : "Tasks"))
     .child(
       v_flex()
         .id("tk-list")
         .flex_1()
         .min_h(0)
+        .px(6)
+        .py(4)
         .overflow_y_scrollbar()
         .track_scroll(view.scroll)
         .children(children)
@@ -441,6 +431,5 @@ export function taskRender(view, t) {
         .when(only && !props()?.start?.repos?.length && !props()?.start?.others, (el) => el.child(div().px(10).pt(8).text_size(12).text_color(t.dim).child("No repo to start a session in.")))
         .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child(none ? "No linked tasks yet. Link a PR, issue or card to an agent with ctrl-a g, or to its space with ctrl-a G." : "No matching tasks."))),
     )
-    .when(Boolean(view.error), (el) => el.child(div().text_color(t.blocked).child(view.error)))
-    .child(h_flex().justify_end().text_size(11).text_color(t.dim).child([hintOf(view, selected), (selected?.task || props()?.url) && "⌃space preview", "esc close"].filter(Boolean).join(" · ")));
+    .child(footer(t, [view.busy ? "" : hintOf(view, selected), (selected?.task || props()?.url) && "⌃space preview", "esc close"].filter(Boolean).join(" · "), view.busy ? hintOf(view, selected) : null, view.error));
 }

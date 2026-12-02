@@ -7,6 +7,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
+import { lit } from "./ui.js";
 
 const KEY = "jj-board";
 const DEFAULTS = { repos: [], skip: [], boards: [], hideEmpty: false };
@@ -100,7 +101,7 @@ export function boardTab(view, t) {
     .items_center()
     .rounded(7)
     .cursor_pointer()
-    .when(i === view.board, (el) => el.bg(t.selected))
+    .when(i === view.board, (el) => el.bg(lit(t)))
     .when(i !== view.board, (el) => el.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx) => { view.board = i; toggle(r); cx.notify(); })
     .child(check(r.on))

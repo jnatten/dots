@@ -21,6 +21,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { layout, theme, props, closeOverlay, appHome, readTextFile, writeTextFile, shared, setShared } from "herdr";
+import { keys, lit } from "./ui.js";
 import { boardTab, boardTabInit, boardKey } from "./board-tab.js";
 import { commandsTab, commandsTabInit, commandsKey } from "./commands-tab.js";
 
@@ -84,11 +85,12 @@ function cyclePref(row, delta) {
 }
 
 // Options side by side, the chosen one raised.
-const segmented = (t, id, options, value, pick) => h_flex().flex_none().gap(2).text_size(12).children(options.map(([v, label]) => div()
-  .id(`${id}-${v}`).px(8).py(3).rounded(5).cursor_pointer()
+// Choices on a track, the picked one raised on it.
+const segmented = (t, id, options, value, pick) => h_flex().flex_none().p(2).gap(2).rounded(8).bg(t.hover).text_size(12).children(options.map(([v, label]) => div()
+  .id(`${id}-${v}`).px(9).py(3).rounded(6).cursor_pointer()
   .text_color(value === v ? t.foreground : t.muted)
-  .when(value === v, (el) => el.bg(t.hover))
-  .when(value !== v, (el) => el.hover((s) => s.text_color(t.foreground)))
+  .when(value === v, (el) => el.bg(t.raised).border_1().border_color(t.border))
+  .when(value !== v, (el) => el.border_1().border_color("#00000000").hover((s) => s.text_color(t.foreground)))
   .on_click((_e, cx) => { pick(v); cx.notify(); })
   .child(label)));
 
@@ -291,7 +293,7 @@ export default class Spacing extends View {
       .flex_none()
       .items_center()
       .rounded(7)
-      .when(i === this.at, (el) => el.bg(t.selected))
+      .when(i === this.at, (el) => el.bg(lit(t)))
       .on_click((_e, cx) => { this.at = i; cx.notify(); })
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.label))
       .child(button(`less-${r.key}`, "minus", () => this.change(r.key, -STEP)))
@@ -305,7 +307,7 @@ export default class Spacing extends View {
       .flex_none()
       .items_center()
       .rounded(7)
-      .when(this.at === ROWS.length, (el) => el.bg(t.selected))
+      .when(this.at === ROWS.length, (el) => el.bg(lit(t)))
       .on_click((_e, cx) => { this.at = ROWS.length; cx.notify(); })
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child("Pane title bars"))
       .child(segmented(t, "bars", BARS, values.bars, (mode) => { this.at = ROWS.length; edit((root) => bars(root, mode)); }));
@@ -330,7 +332,7 @@ export default class Spacing extends View {
         .items_center()
         .rounded(7)
         .cursor_pointer()
-        .when(i === this.hint, (el) => el.bg(t.selected))
+        .when(i === this.hint, (el) => el.bg(lit(t)))
         .when(i !== this.hint, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { this.hint = i; toggle(p); cx.notify(); })
         .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(4).border_1()
@@ -361,7 +363,7 @@ export default class Spacing extends View {
       .items_center()
       .rounded(7)
       .cursor_pointer()
-      .when(i === this.link, (el) => el.bg(t.selected))
+      .when(i === this.link, (el) => el.bg(lit(t)))
       .when(i !== this.link, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => { this.link = i; setLink(sw.key, !on(sw.key)); cx.notify(); })
       .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(4).border_1()
@@ -416,7 +418,7 @@ export default class Spacing extends View {
       .flex_none()
       .items_center()
       .rounded(7)
-      .when(i === this.side, (el) => el.bg(t.selected))
+      .when(i === this.side, (el) => el.bg(lit(t)))
       .on_click((_e, cx) => { this.side = i; cx.notify(); })
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.label))
       .child(segmented(t, `side-${r.store}-${r.key}`, r.options, prefValue(r), (v) => { this.side = i; setPref(r, v); }));
@@ -435,10 +437,10 @@ export default class Spacing extends View {
   render() {
     const t = theme();
     const view = this.tab === "hints" ? this.hints(t) : this.tab === "links" ? this.links(t) : this.tab === "board" ? boardTab(this, t) : this.tab === "sidebar" ? this.sidebar(t) : this.tab === "commands" ? commandsTab(this, t) : this.spacing(t);
-    const tab = ([id, label]) => div().id(`tab-${id}`).px(10).py(4).rounded(6).cursor_pointer()
+    const tab = ([id, label]) => div().id(`tab-${id}`).px(10).py(5).rounded(7).cursor_pointer()
       .text_color(this.tab === id ? t.foreground : t.muted)
-      .when(this.tab === id, (el) => el.bg(t.selected))
-      .when(this.tab !== id, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(this.tab === id, (el) => el.bg(lit(t)))
+      .when(this.tab !== id, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => { this.show(id); cx.notify(); })
       .child(label);
     return v_flex()
@@ -454,18 +456,17 @@ export default class Spacing extends View {
         cx.notify();
       })
       .size_full()
-      .p(16)
-      .gap(8)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().gap(4).items_center().font_semibold().children(TABS.map(tab)))
-      .child(view.body)
-      .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
-        .child(div().id("reset").px(8).py(3).rounded(5).text_color(view.reset ? t.muted : t.dim)
+      .child(h_flex().h(48).flex_none().px(12).gap(2).items_center().border_b_1().border_color(t.border).font_medium().children(TABS.map(tab)))
+      .child(v_flex().flex_1().min_h(0).px(12).py(10).child(view.body))
+      .child(h_flex().h(42).flex_none().px(12).gap(10).items_center().border_t_1().border_color(t.border).text_size(11.5).text_color(t.dim)
+        .child(div().id("reset").flex_none().px(9).py(4).rounded(7).border_1().border_color(t.border).text_color(view.reset ? t.muted : t.dim)
+          .when(!view.reset, (el) => el.opacity(0.5))
           .when(Boolean(view.reset), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { view.reset(); cx.notify(); }))
           .child(view.resetLabel))
         .child(div().flex_1())
-        .child(view.hint));
+        .child(keys(t, view.hint)));
   }
 }

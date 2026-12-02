@@ -5,8 +5,9 @@
 // one in a worktree, a space on this computer or on each connected machine).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, openOverlay, shared, setShared } from "herdr";
+import { lit, searchBar } from "./ui.js";
 
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
@@ -184,7 +185,7 @@ export default class Picker extends View {
           .text_size(12)
           .text_color(t.dim)
           .cursor_pointer()
-          .when(r === sel, (el) => el.bg(t.hover).text_color(t.foreground))
+          .when(r === sel, (el) => el.bg(lit(t)).text_color(t.foreground))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.go(r, cx))
           .child(`earlier: ${r.count} quiet space${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
@@ -203,7 +204,7 @@ export default class Picker extends View {
           .gap(8)
           .text_color(t.muted)
           .cursor_pointer()
-          .when(on, (el) => el.bg(t.hover))
+          .when(on, (el) => el.bg(lit(t)))
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.go(r))
           .child(div().w(12).child("+"))
@@ -220,7 +221,7 @@ export default class Picker extends View {
         .gap(10)
         .items_center()
         .cursor_pointer()
-        .when(on, (el) => el.bg(t.hover))
+        .when(on, (el) => el.bg(lit(t)))
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.go(r))
         .child(this.glyph(t, r.ctx.status))
@@ -235,8 +236,7 @@ export default class Picker extends View {
       .track_focus(this.handle)
       .w_full()
       .min_h(0)
-      .p(18)
-      .gap(10)
+      .pb(6)
       .bg(t.popover)
       .text_size(13)
       .on_key_down((e, cx) => {
@@ -253,15 +253,12 @@ export default class Picker extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Go to…")).child(div().id("picker-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
-      .child(
-        h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
-          .child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
-      )
+      .child(searchBar(t, this.input, "Go to"))
       .child(
         v_flex()
           .id("pk-list")
+          .mx(6)
+          .mt(4)
           .on_size_change((size, cx) => {
             this.listHeight = size.height / settings().zoom;
             cx.notify();
