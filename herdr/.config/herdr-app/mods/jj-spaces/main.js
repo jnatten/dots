@@ -19,8 +19,10 @@
 // spacing dialog's Board tab; and links the sessions the board starts to their item.
 // ctrl-a T opens and closes the tasks list (jj-sessions' tasks.js) from here, and ctrl-a d
 // an agent's Description dialog (jj-agents').
-// The server button beside + hides other machines' spaces but the shown one, and their
-// machines, in every window on this Mac (shared("spaces.hide-remote"), in jj-state.json).
+// The filter button beside + picks the machines whose spaces show (the shown space always
+// does) and whether folders without spaces do (jj-menu's filter tab), in every window on this
+// Mac (shared("spaces.hidden-machines") and shared("spaces.show-empty"), in jj-state.json); a
+// dragged space still finds the empty folders.
 // Its Agents pref "tree" puts each space's agents under it (agent-tree.js) and hides the
 // agents list's block, except on the rail. Its Terminals pref lists a space's terminals under
 // it too, after its agents: those running or that finished a command, or all (commands.js).
@@ -101,6 +103,9 @@ const BOARD_LIST = 30 * 60000;
 // jj-spacing's Sidebar tab keeps what differs from these.
 const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto" };
 const pref = (key) => shared("jj-spaces")?.[key] ?? PREF_DEFAULTS[key];
+// The machines whose spaces the sidebar hides, "" for this computer; before its filter,
+// shared("spaces.hide-remote") hid every other machine's.
+const hiddenMachines = () => shared("spaces.hidden-machines") ?? (shared("spaces.hide-remote") ? machines().filter((m) => m.name).map((m) => m.name) : []);
 const machineOf = (id) => (id.includes("/") ? id.split("/")[0] : null);
 
 // The links a machine's Claude transcripts show (history.mjs, run there).
@@ -1181,8 +1186,9 @@ export default class Spaces extends View {
     const now = Date.now();
     const filing = this.tree(sp, ps);
     this.rowsById = new Map([...filing.inside.values(), filing.other, filing.waiting].flat().map((r) => [r.w.id, r]));
-    const local = Boolean(shared("spaces.hide-remote"));
-    const shown = (r) => !local || !r.w.machine || r.w.active;
+    const off = new Set(hiddenMachines());
+    const shown = (r) => r.w.active || !off.has(r.w.machine ?? "");
+    const empties = shared("spaces.show-empty") || (this.pressed !== null && (this.over !== this.pressed || this.overFolder !== null));
     for (const r of this.rowsById.values()) r.cmd = spaceCommand(this, r.w);
     this.filed = filing.list.length > 0;
     const folded = new Set(shared("space-folders.folded") ?? []);
@@ -1213,7 +1219,7 @@ export default class Spaces extends View {
     for (const f of filing.list) {
       const all = filing.inside.get(f.id);
       const members = all.filter(shown);
-      if (all.length && !members.length) continue;
+      if (!members.length && (all.length || !empties)) continue;
       const color = f.color ? (MARK[f.color] ?? t[f.color]) : t.dim;
       out.push(collapsed ? this.railHead(f.id, f.name, color, folded.has(f.id), members, t) : this.folderHead(f, color, members, folded.has(f.id), t, filing.list));
       rows(members, folded.has(f.id));
@@ -1225,7 +1231,7 @@ export default class Spaces extends View {
       rows(other, folded.has("other"));
     } else rows(other, false);
     if (!sp.length) out.push(machines().find((m) => m.name === null)?.layout === "loading" ? this.loadingRow(t, collapsed) : this.emptyRow(t, collapsed));
-    if (!local) out.push(...this.machineRows(t, collapsed));
+    out.push(...this.machineRows(t, collapsed, off));
     const open = Boolean(shared("waiting.open"));
     const waiting = filing.waiting.filter(shown);
     for (const r of waiting) {
@@ -1365,8 +1371,8 @@ export default class Spaces extends View {
 
   // A row per machine that needs you: asleep, a login (with the command to Copy),
   // rebuilt (Connect) or loading. A click opens Settings > Machines.
-  machineRows(t, collapsed) {
-    const names = [...new Set([...spaces().map((s) => s.machine).filter(Boolean), ...this.machines.map((m) => m.name), ...Object.keys(this.reconnecting)])].sort();
+  machineRows(t, collapsed, off) {
+    const names = [...new Set([...spaces().map((s) => s.machine).filter(Boolean), ...this.machines.map((m) => m.name), ...Object.keys(this.reconnecting)])].filter((m) => !off.has(m)).sort();
     return names.flatMap((m) => {
       const repair = this.reconnecting[m];
       const machine = this.machines.find((k) => k.name === m) ?? repair?.machine;
@@ -1533,17 +1539,18 @@ export default class Spaces extends View {
         : div().absolute().right(2).child(commandMark(`cmd-${w.id}`, cmd, t, 12))));
   }
 
-  // Shows or hides other machines' spaces; crossed out while they're hidden.
-  remoteButton(t) {
-    const hidden = Boolean(shared("spaces.hide-remote"));
-    return div().id("space-remote").size(26).flex_none().flex().items_center().justify_center().relative().rounded(6)
-      .when(hidden, (el) => el.text_color(t.foreground))
+  // The filter menu: which machines' spaces show, and the empty folders. Marked while a
+  // machine's spaces are hidden.
+  filterButton(t) {
+    const off = hiddenMachines();
+    const count = 1 + machines().filter((m) => m.name).length;
+    return div().id("space-filter").size(26).flex_none().flex().items_center().justify_center().relative().rounded(6)
+      .when(off.length > 0, (el) => el.text_color(t.foreground))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(hidden ? "Show other machines' spaces" : "Hide other machines' spaces")
-      .on_click(() => setShared("spaces.hide-remote", !hidden))
-      .child(svg("mods/workspace-chrome/server.svg").size(14))
-      .when(hidden, (el) => el.child(div().absolute().right(2).bottom(2).size(11).flex().items_center().justify_center().rounded_full().bg(t.chrome).text_color(t.blocked)
-        .child(svg("mods/workspace-chrome/x.svg").size(9))));
+      .tooltip(off.length ? `Hiding spaces on ${off.map((k) => k || "this computer").join(", ")}` : "Filter: machines and empty folders")
+      .on_click(() => openOverlay({ mod: "jj-menu", kind: "popup", width: 240, height: 19 + 31 * (count + 1), props: { tab: "filter" } }))
+      .child(svg("mods/jj-spaces/list-filter.svg").size(14))
+      .when(off.length > 0, (el) => el.child(div().absolute().right(3).bottom(3).size(6).rounded(3).bg(t.accent)));
   }
 
   render() {
@@ -1574,7 +1581,7 @@ export default class Spaces extends View {
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
         .child(h_flex().gap(2).items_center()
-          .when(!collapsed, el => el.child(this.remoteButton(t)))
+          .when(!collapsed, el => el.child(this.filterButton(t)))
           .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
             .tooltip("New space · right-click: on another machine, or a folder")
             .on_click(() => run("space.new"))

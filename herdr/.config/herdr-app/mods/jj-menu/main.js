@@ -1,14 +1,16 @@
 // Context menus (Herdr's items). Opened as a popup with
-// props { tab: "pane" | "agent" | "tab" | "space" | "folder" | "new" | "global", target }.
+// props { tab: "pane" | "agent" | "tab" | "space" | "folder" | "new" | "filter" | "global", target }.
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree", "jj-workspace", "jj-panes", "jj-copy", "jj-spaces" (its link dialog) or
 // "jj-agents" (an agent's description) or "jj-sessions" (moving a Claude session to another
 // machine) opens that mod instead,
 // "folder-dialog" the folder dialog and "folder-op" asks jj-spaces for a folder change.
+// The filter tab is the spaces sidebar's: a check per machine whose spaces show, and one for
+// the empty folders; a pick toggles it and the menu stays open.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, agents, exec, shared, setShared } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, agents, machines, exec, shared, setShared } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -52,6 +54,14 @@ const folderDialog = (folder) => {
   const fields = ["", ...(sf.machines ?? []).map((m) => m.name)].reduce((n, k) => n + Math.max(1, f?.paths?.[k]?.own ? f.paths[k].paths.length : 1), 0);
   openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: Math.min(620, 230 + 36 * fields + 26 * (1 + (sf.machines ?? []).length)), props: { folder } });
 };
+// The machines whose spaces the sidebar hides, "" for this computer; before its filter,
+// shared("spaces.hide-remote") hid every other machine's.
+const hiddenMachines = () => shared("spaces.hidden-machines") ?? (shared("spaces.hide-remote") ? machines().filter((m) => m.name).map((m) => m.name) : []);
+function toggle({ machine, empty }) {
+  if (empty) return setShared("spaces.show-empty", !shared("spaces.show-empty"));
+  const off = hiddenMachines();
+  setShared("spaces.hidden-machines", off.includes(machine) ? off.filter((k) => k !== machine) : [...off, machine]);
+}
 const connected = () => (shared("space-folders")?.machines ?? []).filter((m) => m.state === "connected").map((m) => m.name);
 
 
@@ -146,6 +156,13 @@ function items(p, git) {
         ...connected().map((m) => [`New space on ${m}`, "space.new", { machine: m }]),
         ["New folder\u2026", "folder-dialog", {}],
       ];
+    case "filter": {
+      const off = hiddenMachines();
+      return [
+        ...["", ...machines().filter((m) => m.name).map((m) => m.name)].map((k) => [`Spaces on ${k || "this computer"}`, "filter", { machine: k, on: !off.includes(k) }]),
+        ["Empty folders", "filter", { empty: true, on: Boolean(shared("spaces.show-empty")) }],
+      ];
+    }
     case "folder": {
       const f = (shared("space-folders")?.folders ?? []).find((x) => x.id === tg.id);
       if (!f) return [];
@@ -207,6 +224,7 @@ export default class Menu extends View {
   choose(i, cx) {
     const it = items(props(), this.git)[i];
     if (!it) return;
+    if (it[1] === "filter") return (toggle(it[2]), cx.notify());
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree" || it[1] === "jj-workspace") openOverlay({ mod: it[1], kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else if (it[1] === "waiting") askWaiting(it[2].space, it[2].waiting);
@@ -244,7 +262,7 @@ export default class Menu extends View {
       .children(
         list.map((it, i) =>
           v_flex()
-            .when(i > 0 && (it[1].endsWith(".close") || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme") || (props()?.tab !== "space" && it[1] === "folder-dialog" && !it[2].id) || it[2]?.op === "delete"), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+            .when(i > 0 && (it[1].endsWith(".close") || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme") || (props()?.tab !== "space" && it[1] === "folder-dialog" && !it[2].id) || it[2]?.op === "delete" || it[2]?.empty), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
             .child(h_flex()
             .id(`mi-${i}`)
             .h(31)
@@ -257,7 +275,7 @@ export default class Menu extends View {
             .when(i === this.at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => this.choose(i, cx))
-            .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))
+            .child(it[1] === "filter" ? (it[2].on ? svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground) : div().size(14).flex_none()) : svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))
             .child(div().flex_1().child(it[0]))
             .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))),
         ),

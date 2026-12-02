@@ -126,7 +126,9 @@ agents', terminals' and tab headers' lines (softened) and machine icons (`tint` 
 `treeLines` and `machineIcon` take it in `jj-agents/parts.js`, copied to `agent-parts.js`). cmd-o
 (`mods/jj-open`) lists the folders first, in their colors (`shared("space-folders")`), each once: on
 this computer when it's there, ⌥↵ opening it on the other machine; ⌘↵ and ⇧↵ take its path on the
-shown space's machine.
+shown space's machine. The filter button beside the sidebar's + (jj-menu's filter tab) hides a
+machine's spaces (never the shown one) and shows the folders without spaces, hidden by default but
+shown to a dragged space (`spaces.hidden-machines`, `spaces.show-empty`, in jj-state.json).
 
 A terminal glyph on a space row, the rail and a tab (jj-tabs, from `shared("commands.tabs")`)
 says a command runs there (inside a cyan ring spinning like the agents', after 2 s) or finished
