@@ -1,11 +1,12 @@
-// Trello cards for the sidebar: board, list and name, and whole boards for the board
+// Trello cards for the sidebar: board, list and name, and the Figma links in their description
+// and attachments; and whole boards for the board
 // (ctrl-a t), asked of Trello's API with a key and token read from 1Password (`op`)
 // once per Herdr run and kept only in memory (copies of jj-spaces share it).
 // What to link and where the key and token are: shared("jj-links"), set in the
 // spacing dialog's Links tab (jj-spacing keeps a copy of DEFAULTS).
 
 import { exec } from "herdr";
-import { unknown } from "./github.js";
+import { figmaIn, figmaUrl, unknown } from "./github.js";
 
 export const DEFAULTS = { related: true, trello: true, account: "my.1password.com", key: "op://Private/Trello/key", token: "op://Private/Trello/token" };
 export const linkSettings = (s) => ({ ...DEFAULTS, ...(s ?? {}) });
@@ -30,6 +31,8 @@ async function credentials(cfg) {
   return auth;
 }
 
+export const figmaOf = (c) => [...new Set([...figmaIn(c.desc), ...(c.attachments ?? []).map((a) => figmaUrl(a.url)).filter(Boolean)])];
+
 // Each card's state. Throws OpError when 1Password won't say, or Trello refuses
 // the key and token; anything else (offline) throws plainly.
 export async function fetchCards(urls, cfg) {
@@ -39,7 +42,7 @@ export async function fetchCards(urls, cfg) {
   const items = {};
   for (const url of urls) {
     const short = url.split("/").pop();
-    const r = await fetch(`https://api.trello.com/1/cards/${short}?fields=name,closed,dueComplete,idShort&board=true&board_fields=name&list=true&list_fields=name`, { headers });
+    const r = await fetch(`https://api.trello.com/1/cards/${short}?fields=name,closed,dueComplete,idShort,desc&board=true&board_fields=name&list=true&list_fields=name&attachments=true&attachment_fields=url`, { headers });
     if (r.status === 401) {
       const why = (await r.text()).trim();
       // A board this token's member can't see: only that card stays unknown.
@@ -58,6 +61,7 @@ export async function fetchCards(urls, cfg) {
     items[url] = {
       kind: "trello", url, repo: c.board?.name ?? "", list: c.list?.name ?? "", number: c.idShort ?? null, title: c.name ?? "",
       state: c.closed ? "trello-archived" : c.dueComplete ? "trello-done" : "trello-open", at,
+      figma: figmaOf(c),
     };
   }
   return items;

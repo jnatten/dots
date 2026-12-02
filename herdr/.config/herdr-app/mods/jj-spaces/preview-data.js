@@ -6,8 +6,8 @@
 
 import { appHome, exec } from "herdr";
 import * as fs from "fs/promises";
-import { graphql, stateOf, cardsIn } from "./github.js";
-import { ask, authHeader } from "./trello.js";
+import { graphql, stateOf, cardsIn, figmaIn } from "./github.js";
+import { ask, authHeader, figmaOf } from "./trello.js";
 
 const ACTOR = "author { login }";
 const COMMENTS = `comments(last: 50) { nodes { ${ACTOR} createdAt url body bodyHTML } }`;
@@ -88,7 +88,7 @@ export async function fetchGithub(url) {
         inline: (r.comments?.nodes ?? []).map((c) => ({ path: c.path, line: c.line ?? c.originalLine, hunk: (c.diffHunk ?? "").split("\n").slice(-4).join("\n"), url: c.url, parts: partsOf(c.body, c.bodyHTML) })),
       })),
   ].sort((a, b) => a.at - b.at);
-  const links = [...(n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes?.map((l) => l.url) ?? [], ...cardsIn(n.body)];
+  const links = [...(n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes?.map((l) => l.url) ?? [], ...cardsIn(n.body), ...figmaIn(n.body)];
   return {
     kind: pr ? "pr" : "issue", url: n.url, title: n.title, ref: `${n.repository.nameWithOwner}#${n.number}`, state: stateOf(n), review: pr ? n.reviewDecision : null,
     merge: pr ? n.mergeStateStatus : null, meta, author: n.author?.login ?? "ghost", created: at(n.createdAt),
@@ -123,7 +123,7 @@ export async function fetchCard(url, cfg) {
     people: (c.members ?? []).map((m) => m.fullName),
     checks: null,
     blocks,
-    links: [...new Set(c.desc?.match(GITHUB) ?? [])],
+    links: [...new Set([...(c.desc?.match(GITHUB) ?? []), ...figmaOf(c)])],
   };
 }
 

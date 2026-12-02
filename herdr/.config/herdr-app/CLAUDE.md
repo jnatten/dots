@@ -75,6 +75,13 @@ Space on the board (ctrl-space in the tasks list) previews the selected PR, issu
 curl (a mod's fetch has no bytes) into `jj-cache/preview` in Herdr's home, GitHub's through the
 signed URLs in `bodyHTML`, Trello's with its key and token.
 
+Figma links are links too (`figmaUrl` and `figmaIn` in `mods/jj-spaces/github.js`): those in a PR's or
+issue's description, in a Trello card's description or attachments (`figmaOf` in trello.js), and those
+linked by hand. Figma isn't asked: a link shows its file's name from the URL, its frame (node-id) in the
+tooltip. A click opens it in Figma's app through its `figma://` scheme (the app turns `figma://<path>`
+back into figma.com's), else in the browser; jj-agents and jj-sessions' tasks list keep a copy of that
+`openUrl`.
+
 The keybind list (prefix+? and cmd-/, `mods/jj-help`, a clone of Herdr's `help`) says what
 each binding in `keys.json` does from its `DESCRIBE` table: when adding or changing a key, give
 it a line there too (one it doesn't know falls back to Herdr's words for the command).

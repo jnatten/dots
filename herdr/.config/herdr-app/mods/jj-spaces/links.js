@@ -1,7 +1,7 @@
-// The link dialog of a space, or of one of its agents: its GitHub PRs and issues and
-// Trello cards, those linked by hand (a space's include its agents', an agent's its
+// The link dialog of a space, or of one of its agents: its GitHub PRs and issues, Trello
+// cards and Figma links, those linked by hand (a space's include its agents', an agent's its
 // space's) beside its branch's PR and its Claude sessions', then what those bring
-// along (a PR's issues, an issue's PRs, their Trello cards: "via #12"), then its
+// along (a PR's issues, an issue's PRs, their Trello cards and Figma links: "via #12"), then its
 // repo's open PRs to link.
 // Typing filters both (a number picks that one; a URL or owner/repo#12 is looked up).
 // ^D (or the row's button) unlinks one linked by hand, and hides the others from the
@@ -13,7 +13,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, theme, spaces, panes, agents, terminals, exec, shared, setShared } from "herdr";
-import { badge, expand, githubRepo, openPrs, resolve } from "./github.js";
+import { badge, expand, githubRepo, openPrs, openUrl, resolve } from "./github.js";
 import { linkSettings } from "./trello.js";
 import { editLinks, forgetHistory, linksOf, split } from "./docs.js";
 
@@ -22,7 +22,7 @@ const agentOf = () => agents().find((a) => a.address === props()?.agent);
 const nameOf = (a) => a.tab_name || a.title || a.address;
 const spaceName = (s) => shared("names")?.spaces?.[s.id] ?? s.name;
 const targetOf = () => (props()?.agent ? { agent: props().agent } : { space: props()?.link });
-const open = (url, cx) => cx.spawn(async () => { await exec("open", [url]).catch(() => null); });
+const open = (url, cx) => cx.spawn(async () => { await openUrl(url); });
 
 export function linkInit(view, cx) {
   view.resolved = {}; // url -> item, until the sidebar has asked GitHub itself
@@ -35,7 +35,7 @@ export function linkInit(view, cx) {
   view.childOf = [];
   view.scroll = ScrollHandle.new();
   view.handle = cx.focus_handle();
-  view.input = InputState.new({ placeholder: "Filter open PRs, or paste a PR, issue or Trello URL, owner/repo#12 or #12" });
+  view.input = InputState.new({ placeholder: "Filter open PRs, or paste a PR, issue, Trello or Figma URL, owner/repo#12 or #12" });
   view.input.on("change", (_e, cx) => { view.error = ""; view.at = 0; cx.notify(); });
   view.input.on("submit", (_e, cx) => enter(view, cx));
   view.input.focus();
@@ -148,7 +148,7 @@ function drop(view, id, r, cx) {
   if (sids.length) forgetHistory(split(id)[0], sids, r.url).catch(() => null);
 }
 
-const REFERENCE = /github\.com\/|trello\.com\/c\/|^[\w.-]+\/[\w.-]+#\d+$/;
+const REFERENCE = /github\.com\/|trello\.com\/c\/|figma\.com\/|^[\w.-]+\/[\w.-]+#\d+$/;
 const via = (it) => (it?.kind === "trello" ? "a card" : `#${it?.number ?? "?"}`);
 
 // What's typed: nothing (everything), a number (that one), a reference elsewhere
@@ -250,8 +250,8 @@ export function linkRender(view) {
   const empty = !view.rows.length && view.open !== undefined;
   const why = !text
     ? agent
-      ? "Nothing linked to this agent yet. PRs its Claude session opens show up here too, with their issues and Trello cards."
-      : "Nothing linked yet. Its branch's PR and PRs its Claude sessions open show up here too, with their issues and Trello cards."
+      ? "Nothing linked to this agent yet. PRs its Claude session opens show up here too, with their issues, Trello cards and Figma links."
+      : "Nothing linked yet. Its branch's PR and PRs its Claude sessions open show up here too, with their issues, Trello cards and Figma links."
     : REFERENCE.test(text) ? "↵ looks it up."
     : /^#?\d+$/.test(text) ? `${text.replace(/^#?/, "#")} isn't here: ↵ looks it up on GitHub.`
     : "Nothing matches.";

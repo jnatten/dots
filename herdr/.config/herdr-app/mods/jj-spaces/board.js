@@ -12,7 +12,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, settings, shared, setShared, terminals, exec } from "herdr";
-import { GH, FINAL, isCard, markRead, stateMark, unknown } from "./github.js";
+import { GH, FINAL, isCard, isFigma, markRead, stateMark, unknown } from "./github.js";
 import { OpError, fetchBoard, linkSettings } from "./trello.js";
 import { boardRepos, boardSettings, fetchIssues, fetchPrs, startOf } from "./board-data.js";
 import { askTrack } from "./tracked.js";
@@ -28,7 +28,7 @@ const MAX_WIDTH = 1600;
 // Trello's label colors, each shade by its hue.
 const TRELLO = { green: "#4bce97", yellow: "#f5cd47", orange: "#fea362", red: "#f87168", purple: "#9f8fef", blue: "#579dff", sky: "#6cc3e0", lime: "#94c748", pink: "#e774bb", black: "#8590a2" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const KIND_ORDER = { pr: 0, issue: 1, trello: 2 };
+const KIND_ORDER = { pr: 0, issue: 1, trello: 2, figma: 3 };
 
 const PR_GROUPS = [
   ["Needs your review", (p) => p.rr && !p.mine],
@@ -48,8 +48,8 @@ const ago = (ms) => {
   const d = (Date.now() - ms) / 1000;
   return d < 3600 ? `${Math.max(1, Math.round(d / 60))}m` : d < 86400 ? `${Math.round(d / 3600)}h` : d < 86400 * 60 ? `${Math.round(d / 86400)}d` : `${Math.round(d / 86400 / 30)}mo`;
 };
-const kindOf = (url, items) => items[url]?.kind ?? (isCard(url) ? "trello" : /\/issues\/\d+/.test(url) ? "issue" : "pr");
-const refOf = (it) => (it.kind === "trello" ? `${it.list || it.repo || "Card"}${it.number ? ` #${it.number}` : ""}` : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
+const kindOf = (url, items) => items[url]?.kind ?? (isCard(url) ? "trello" : isFigma(url) ? "figma" : /\/issues\/\d+/.test(url) ? "issue" : "pr");
+const refOf = (it) => (it.kind === "figma" ? "Figma" : it.kind === "trello" ? `${it.list || it.repo || "Card"}${it.number ? ` #${it.number}` : ""}` : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
 
 function tabsOf() {
   const names = Object.fromEntries((shared("trello.boards") ?? []).map((b) => [b.id, b.name]));
@@ -407,7 +407,7 @@ function key(view, e, cx) {
 
 function counts(url, view, t) {
   const { graph, items } = view.model;
-  const k = { pr: 0, issue: 0, trello: 0 };
+  const k = { pr: 0, issue: 0, trello: 0, figma: 0 };
   for (const u of graph.links.get(url)?.keys() ?? []) k[kindOf(u, items)]++;
   const chip = (icon, n) => (n ? [h_flex().flex_none().gap(3).items_center().child(svg(icon).size(11)).child(String(n))] : []);
   return h_flex()
@@ -416,7 +416,7 @@ function counts(url, view, t) {
     .items_center()
     .text_size(11)
     .text_color(t.dim)
-    .children([...chip(ICON("terminal"), graph.sessions.get(url) ?? 0), ...chip(GH.open.icon, k.pr), ...chip(GH["issue-open"].icon, k.issue), ...chip(GH["trello-open"].icon, k.trello)]);
+    .children([...chip(ICON("terminal"), graph.sessions.get(url) ?? 0), ...chip(GH.open.icon, k.pr), ...chip(GH["issue-open"].icon, k.issue), ...chip(GH["trello-open"].icon, k.trello), ...chip(GH.figma.icon, k.figma)]);
 }
 
 const pick = (c, dark) => c[dark ? 1 : 0];

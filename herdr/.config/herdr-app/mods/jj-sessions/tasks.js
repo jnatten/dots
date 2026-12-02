@@ -16,8 +16,8 @@ import { agents, terminals, spaces, panes, theme, settings, shared, setShared, p
 import { ago, base, bring, label, missing, resume, startNew, worktree } from "./sessions.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
-// jj-spaces/github.js's: GitHub's colors, [light, dark], and Trello's blue.
-const GREEN = ["#1a7f37", "#3fb950"], PURPLE = ["#8250df", "#a371f7"], GRAY = ["#59636e", "#9198a1"], BLUE = ["#0c66e4", "#579dff"];
+// jj-spaces/github.js's: GitHub's colors, [light, dark], Trello's blue and Figma's orange.
+const GREEN = ["#1a7f37", "#3fb950"], PURPLE = ["#8250df", "#a371f7"], GRAY = ["#59636e", "#9198a1"], BLUE = ["#0c66e4", "#579dff"], ORANGE = ["#c4501c", "#f0784a"];
 export const GH = {
   open: { icon: "mods/jj-spaces/git-pull-request.svg", color: GREEN, label: "Open" },
   draft: { icon: "mods/jj-spaces/git-pull-request-draft.svg", color: GRAY, label: "Draft" },
@@ -30,9 +30,11 @@ export const GH = {
   "trello-open": { icon: "mods/jj-spaces/trello.svg", color: BLUE, label: "" },
   "trello-done": { icon: "mods/jj-spaces/trello.svg", color: PURPLE, label: "Done" },
   "trello-archived": { icon: "mods/jj-spaces/trello.svg", color: GRAY, label: "Archived" },
+  figma: { icon: "mods/jj-spaces/figma.svg", color: ORANGE, label: "" },
 };
 const FINAL = new Set(["merged", "closed", "issue-done", "issue-skip", "trello-done", "trello-archived"]);
-const FALLBACK = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon };
+const FALLBACK = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon, figma: GH.figma.icon };
+const FIGMA = /^https:\/\/(?:www\.)?figma\.com\//;
 
 const machineOf = (id) => (id.includes("/") ? id.split("/")[0] : null);
 const keyOf = (s) => (s.machine ? `${s.machine}/${s.id}` : s.id);
@@ -40,12 +42,19 @@ const keyOf = (s) => (s.machine ? `${s.machine}/${s.id}` : s.id);
 // What a URL jj-spaces hasn't looked up shows: its kind, repo and number.
 function guess(url) {
   if (/trello\.com\/c\//.test(url)) return { kind: "trello", url, repo: "", title: "" };
+  if (FIGMA.test(url)) return { kind: "figma", url, repo: "", title: "" };
   const m = url.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
   return { kind: m?.[2] === "issues" ? "issue" : "pr", url, repo: m?.[1] ?? "", number: Number(m?.[3]) || null, title: "" };
 }
 
-const refOf = (it) => (it.kind === "trello" ? it.repo || "Trello" : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
-const site = (it) => (it.kind === "trello" ? "Trello" : "GitHub");
+const refOf = (it) => (it.kind === "figma" ? "Figma" : it.kind === "trello" ? it.repo || "Trello" : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
+const site = (it) => (it.kind === "figma" ? "Figma" : it.kind === "trello" ? "Trello" : "GitHub");
+
+// Opens a link in the browser; a Figma one in Figma's app (its figma:// scheme), when there is one.
+async function openUrl(url) {
+  if (FIGMA.test(url) && (await exec("open", [url.replace(/^https:\/\/(?:www\.)?figma\.com\//, "figma://")]).catch(() => null))?.code === 0) return;
+  await exec("open", [url]).catch(() => null);
+}
 
 // Every session with links: those jj-tasks kept, and the running ones as they are now.
 function sessionsNow() {
@@ -238,7 +247,7 @@ function go(view, row, cx, here = false, bringIt = false) {
   if (row.kind === "new") return start(view, { id: row.key }, () => startNew({ path: row.place.path, machine: row.place.machine, worktree: row.worktree, name: row.name, branch: row.branch, url: props().url }), cx);
   if (row.kind === "task") {
     hide();
-    return cx.spawn(async () => { await exec("open", [row.task.url]).catch(() => null); });
+    return cx.spawn(async () => { await openUrl(row.task.url); });
   }
   if (row.kind === "space") {
     done();
@@ -267,14 +276,14 @@ function forgetLink(row) {
   setShared("tasks.forget.ask", [...(shared("tasks.forget.ask") ?? []), { id, url: row.task.url }]);
 }
 
-// ↵ on the page row: the task on GitHub or Trello, its news read (jj-spaces keeps that).
+// ↵ on the page row: the task on GitHub, Trello or Figma, its news read (jj-spaces keeps that).
 function openPage(task, cx) {
   const it = task.it;
   const key = it.kind === "pr" && it.repo && it.number ? `${it.repo}#${it.number}`.toLowerCase() : null;
   const news = key && shared("github")?.unread?.[key];
   if (news) setShared("github.read.ask", [...(shared("github.read.ask") ?? []), { key, at: news.at }]);
   hide();
-  cx.spawn(async () => { await exec("open", [task.url]).catch(() => null); });
+  cx.spawn(async () => { await openUrl(task.url); });
 }
 
 // ⌃space: Quick Look at the row's task (jj-spaces' preview, over this list).
@@ -282,6 +291,7 @@ function preview(row) {
   const url = row?.task?.url ?? props()?.url;
   if (!url) return;
   const it = row?.task?.it ?? props()?.item ?? guess(url);
+  if (it.kind === "figma") return;
   openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.72, height: 0.88, props: { preview: url, item: { kind: it.kind, repo: it.repo, list: it.list, number: it.number, title: it.title, state: it.state } } });
 }
 
@@ -326,7 +336,7 @@ export function taskRender(view, t) {
     return line(`tk-${task.url}`, i, row)
       .child(h_flex().w(14).flex_none().justify_center().child(svg(s?.icon ?? FALLBACK[it.kind] ?? FALLBACK.pr).size(13).text_color(color)))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(refOf(it)))
-      .child(div().flex_1().min_w(0).truncate().text_color(task.done ? t.muted : t.foreground).child(it.title || (it.kind === "trello" ? "Trello card" : task.url)))
+      .child(div().flex_1().min_w(0).truncate().text_color(task.done ? t.muted : t.foreground).child(it.title || (it.kind === "trello" ? "Trello card" : it.kind === "figma" ? "Figma file" : task.url)))
       .child(h_flex().flex_none().justify_end().text_size(11).text_color(color).child(s?.label ?? ""));
   };
   const newRow = (r, i, row) => {

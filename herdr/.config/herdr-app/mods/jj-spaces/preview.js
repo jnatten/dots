@@ -7,8 +7,8 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
-import { props, closeOverlay, theme, settings, shared, exec } from "herdr";
-import { GH, isCard, markRead, unknown } from "./github.js";
+import { props, closeOverlay, theme, settings, shared } from "herdr";
+import { GH, isCard, isFigma, markRead, openUrl, unknown } from "./github.js";
 import { OpError, linkSettings } from "./trello.js";
 import { fetchCard, fetchGithub, cacheImage } from "./preview-data.js";
 
@@ -35,7 +35,7 @@ const dateOf = (ms) => {
 };
 const refOfUrl = (url) => {
   const m = url.match(/github\.com\/[^/]+\/([^/]+)\/(?:pull|issues)\/(\d+)/);
-  return m ? `${m[1]}#${m[2]}` : isCard(url) ? "Trello card" : url;
+  return m ? `${m[1]}#${m[2]}` : isCard(url) ? "Trello card" : isFigma(url) ? "Figma" : url;
 };
 
 export function previewInit(view, cx) {
@@ -71,7 +71,7 @@ function load(view, cx) {
   });
 }
 
-const open = (url, cx) => url && cx.spawn(async () => { await exec("open", [url]).catch(() => null); });
+const open = (url, cx) => url && cx.spawn(async () => { await openUrl(url); });
 
 // Every block j/k can pick, each one child of the scrolled column: { key, url, el(on) }.
 function rowsOf(view, data, t, dark) {

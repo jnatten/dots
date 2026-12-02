@@ -2,7 +2,8 @@
 // session (its transcript's "pr-link" lines, as Claude desktop reads them), the
 // PR of a branch, and the state of each, asked of GitHub with one GraphQL query.
 // Each comes with what it's linked to: a PR's issues, an issue's PRs, and the
-// Trello cards in their descriptions (trello.js asks Trello about those). A PR's badge
+// Trello cards and Figma links in their descriptions (trello.js asks Trello about those;
+// Figma isn't asked: a link shows its file's name from the URL). A PR's badge
 // marks its review (approved, changes requested) and, with a dot, GitHub's unread
 // notifications about it (shared("github").unread, by prKey).
 
@@ -20,10 +21,31 @@ const CARD = /https?:\/\/(?:www\.)?trello\.com\/c\/([A-Za-z0-9]{8})/;
 export const cardUrl = (text) => { const m = (text ?? "").match(CARD); return m ? `https://trello.com/c/${m[1]}` : null; };
 export const isCard = (url) => CARD.test(url ?? "");
 export const cardsIn = (body) => [...new Set([...(body ?? "").matchAll(new RegExp(CARD, "g"))].map((m) => `https://trello.com/c/${m[1]}`))];
+
+const FIGMA = /https?:\/\/(?:www\.)?figma\.com\/(?:file|design|proto|board|slides|deck|make|site)\/[A-Za-z0-9]+[^\s<>()[\]"'`]*/;
+export const isFigma = (url) => FIGMA.test(url ?? "");
+// A Figma link however it was shared, as one URL: its file and the frame it points at
+// (node-id), without the share's other parameters.
+export function figmaUrl(text) {
+  const m = (text ?? "").match(FIGMA)?.[0].replace(/[.,;:!?]+$/, "").match(/^https?:\/\/(?:www\.)?figma\.com(\/[^?#]*)(?:\?([^#]*))?/);
+  if (!m) return null;
+  const node = (m[2] ?? "").split(/&(?:amp;)?/).find((p) => p.startsWith("node-id="))?.slice(8);
+  return `https://www.figma.com${m[1].replace(/\/$/, "")}${node ? `?node-id=${node}` : ""}`;
+}
+export const figmaIn = (text) => [...new Set([...(text ?? "").matchAll(new RegExp(FIGMA, "g"))].map((m) => figmaUrl(m[0])).filter(Boolean))];
+
+function figmaItem(url, at) {
+  const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  const name = decode(url.match(/figma\.com\/[^/]+\/[^/?]+\/([^/?#]+)/)?.[1] ?? "").replace(/[-_]+/g, " ").trim();
+  const node = decode(url.match(/[?&]node-id=([^&#]+)/)?.[1] ?? "").replace("-", ":");
+  return { kind: "figma", url, repo: "", number: null, title: name || "Figma file", node, state: "figma", at };
+}
+
 const linkedOf = (n) => (n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes ?? [];
 
-// GitHub's own colors, [light, dark]; merge-queued is the attention yellow. Trello cards in its blue.
-const GREEN = ["#1a7f37", "#3fb950"], PURPLE = ["#8250df", "#a371f7"], GRAY = ["#59636e", "#9198a1"], BLUE = ["#0c66e4", "#579dff"];
+// GitHub's own colors, [light, dark]; merge-queued is the attention yellow. Trello cards in its
+// blue, Figma links in its orange.
+const GREEN = ["#1a7f37", "#3fb950"], PURPLE = ["#8250df", "#a371f7"], GRAY = ["#59636e", "#9198a1"], BLUE = ["#0c66e4", "#579dff"], ORANGE = ["#c4501c", "#f0784a"];
 export const GH = {
   open: { icon: "mods/jj-spaces/git-pull-request.svg", color: GREEN, label: "Open" },
   draft: { icon: "mods/jj-spaces/git-pull-request-draft.svg", color: GRAY, label: "Draft" },
@@ -36,6 +58,7 @@ export const GH = {
   "trello-open": { icon: "mods/jj-spaces/trello.svg", color: BLUE, label: "" },
   "trello-done": { icon: "mods/jj-spaces/trello.svg", color: PURPLE, label: "Done" },
   "trello-archived": { icon: "mods/jj-spaces/trello.svg", color: GRAY, label: "Archived" },
+  figma: { icon: "mods/jj-spaces/figma.svg", color: ORANGE, label: "" },
 };
 export const FINAL = new Set(["merged", "closed", "issue-done", "issue-skip", "trello-done", "trello-archived"]);
 // An open PR's review, and GitHub's unread blue.
@@ -65,7 +88,7 @@ export function stateOf(n) {
 const parseUrl = (url) => url.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
 
 export function itemOf(n, at) {
-  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body) };
+  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body), figma: figmaIn(n.body) };
   return it.kind === "pr" ? { ...it, closed: Date.parse(n.closedAt) || null, branch: n.headRefName ?? null, fork: Boolean(n.isCrossRepository) } : it;
 }
 
@@ -80,20 +103,23 @@ function collect(n, at, items) {
   }
 }
 
-// What a URL nobody could answer for shows: its number, dimmed.
+// What a URL nobody could answer for shows: its number, dimmed. A Figma link is all it says.
 export function unknown(url, at) {
+  if (isFigma(url)) return figmaItem(url, at);
   if (isCard(url)) return { kind: "trello", url, repo: "", list: "", number: null, title: "", state: "unknown", at };
   const m = parseUrl(url);
   return { kind: m?.[2] === "issues" ? "issue" : "pr", url, repo: m?.[1] ?? "", number: Number(m?.[3]) || null, title: "", state: "unknown", at, links: [], trello: [] };
 }
 
 export function tipOf(it, s) {
+  if (it.kind === "figma") return ["Figma", it.title, it.node && `frame ${it.node}`].filter(Boolean).join(" · ");
   if (it.kind === "trello") return [it.repo || "Trello card", it.list, s?.label, it.title].filter(Boolean).join(" · ");
   return [`${it.repo}#${it.number ?? "?"}`, s?.label, reviewOf(it)?.label, unreadOf(it) && "New activity", it.title].filter(Boolean).join(" · ");
 }
 
 // `urls`, then what they bring along: a PR's issues and an issue's PRs (`related`),
-// and the Trello cards in any of their descriptions (`trello`). One hop only.
+// and the Trello cards in any of their descriptions (`trello`). One hop only, then the
+// Figma links in any of those.
 // [{ url, via }], via: the URL it came with, null for those in `urls`.
 export function expand(urls, items, { related = true, trello = true } = {}) {
   const out = [];
@@ -111,6 +137,7 @@ export function expand(urls, items, { related = true, trello = true } = {}) {
     for (const c of items[url]?.trello ?? []) add(c, url);
     for (const l of near) for (const c of items[l]?.trello ?? []) add(c, l);
   }
+  for (const { url } of [...out]) for (const f of items[url]?.figma ?? []) add(f, url);
   return out;
 }
 
@@ -159,14 +186,16 @@ export async function openPrs(repo) {
 }
 
 // A PR or issue from what someone typed: its URL, owner/repo#12, or #12 in `repo`.
-// A Trello card's URL comes back as it is: the sidebar asks Trello about it.
+// A Trello card's URL comes back as it is: the sidebar asks Trello about it. A Figma link too.
 export async function resolve(text, repo) {
   const s = text.trim();
   const card = cardUrl(s);
   if (card) return unknown(card, Date.now());
+  const figma = figmaUrl(s);
+  if (figma) return figmaItem(figma, Date.now());
   const m = s.match(/github\.com\/([^/\s]+)\/([^/\s]+)\/(?:pull|issues)\/(\d+)/) ?? s.match(/^([\w.-]+)\/([\w.-]+)#(\d+)$/);
   const short = s.match(/^#?(\d+)$/);
-  if (!m && !(short && repo)) throw new Error(short ? "This space isn't in a GitHub repo: paste a URL or owner/repo#12." : "Paste a PR, issue or Trello card URL, owner/repo#12 or #12.");
+  if (!m && !(short && repo)) throw new Error(short ? "This space isn't in a GitHub repo: paste a URL or owner/repo#12." : "Paste a PR, issue, Trello card or Figma URL, owner/repo#12 or #12.");
   const [owner, name, number] = m ? m.slice(1) : [...repo.split("/"), short[1]];
   const data = await graphql(`r: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { issueOrPullRequest(number: ${Number(number)}) { ${NODE} } }`);
   const n = data?.r?.issueOrPullRequest;
@@ -224,7 +253,12 @@ export async function fetchGitHub(urls, branches) {
   return out;
 }
 
-const open = (url, cx) => cx.spawn(async () => { await exec("open", [url]).catch(() => null); });
+// Opens a link in the browser; a Figma one in Figma's app (its figma:// scheme), when there is one.
+export async function openUrl(url) {
+  if (isFigma(url) && (await exec("open", [url.replace(/^https:\/\/(?:www\.)?figma\.com\//, "figma://")]).catch(() => null))?.code === 0) return;
+  await exec("open", [url]).catch(() => null);
+}
+const open = (url, cx) => cx.spawn(async () => { await openUrl(url); });
 const iconOf = (it, s) => s?.icon ?? (it.kind === "issue" ? GH["issue-open"].icon : it.kind === "trello" ? GH["trello-open"].icon : GH.open.icon);
 const colorOf = (s, t) => (s ? s.color[settings()?.dark ? 1 : 0] : t.dim);
 
@@ -266,15 +300,15 @@ export function badge(url, items, t, id) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); markRead([it]); open(url, cx); })
     .map((el) => marks(el, it, s, Boolean(unreadOf(it)), t))
-    .child(String(it.number ?? "?"));
+    .when(it.kind !== "figma", (el) => el.child(String(it.number ?? "?")));
 }
 
-// One icon per kind (PR, issue, Trello card), in the state of the one most worth a
+// One icon per kind (PR, issue, Trello card, Figma link), in the state of the one most worth a
 // look (open before done, known before unknown, news first), with how many when more
 // than one. A click opens the link, or calls `many` (the link dialog) when there are several.
 export function kinds(urls, items, t, id, many) {
   const rank = (u) => (!GH[items[u]?.state] ? 4 : FINAL.has(items[u].state) ? 2 : 0) + (unreadOf(items[u]) ? 0 : 1);
-  const groups = ["pr", "issue", "trello"].map((kind) => urls.filter((u) => (items[u] ?? unknown(u, 0)).kind === kind)).filter((g) => g.length);
+  const groups = ["pr", "issue", "trello", "figma"].map((kind) => urls.filter((u) => (items[u] ?? unknown(u, 0)).kind === kind)).filter((g) => g.length);
   return h_flex()
     .flex_none()
     .gap(6)

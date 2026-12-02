@@ -30,7 +30,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, terminals, agents, focused, props, nextCommand, run, openOverlay, closeOverlay, exec, hc, home, appHome, readTextFile, theme, shared, setShared, watchFolder, window, layout, notify } from "herdr";
-import { FINAL, branchName, expand, fetchGitHub, fetchUnread, githubRepo, isCard, kinds, scanAgent } from "./github.js";
+import { FINAL, branchName, expand, fetchGitHub, fetchUnread, githubRepo, isCard, isFigma, kinds, scanAgent, unknown } from "./github.js";
 import { OpError, fetchBoardList, fetchCards, linkSettings, refsOf } from "./trello.js";
 import { backfillHistory, canon, editLinks, edited, forgetHistory, setWaiting, split, updateHistory, updateLinks } from "./docs.js";
 import { linkInit, linkRender } from "./links.js";
@@ -830,7 +830,7 @@ export default class Spaces extends View {
     const active = window().active;
     const old = (at, final) => active && now - (at ?? 0) > (final ? GH_FINAL : GH_OPEN);
     const urls = [...new Set([...Object.values(shared("github.links") ?? {}).flat(), ...Object.values(shared("github.agent-links") ?? {}).flat(), ...Object.values(this.agentLinks).flat(), ...this.historyLinks(), ...trackedUrls(this)])]
-      .filter((u) => !isCard(u) && (!this.items[u]?.links || this.stale.has(u) || old(this.items[u].at, FINAL.has(this.items[u].state))));
+      .filter((u) => !isCard(u) && !isFigma(u) && (!this.items[u]?.links || this.stale.has(u) || old(this.items[u].at, FINAL.has(this.items[u].state))));
     const keys = [...new Set(sp.map((s) => this.branchKey(s, ps)).filter(Boolean))].filter((k) => !this.branchPrs[k] || old(this.branchPrs[k].at, false));
     if (!urls.length && !keys.length) return;
     this.fetching = true;
@@ -930,6 +930,7 @@ export default class Spaces extends View {
     const direct = [...Object.values(kept).flat(), ...Object.values(agentKept).flat(), ...Object.values(this.agentLinks).flat(), ...Object.values(branches), ...this.historyLinks(), ...trackedUrls(this)];
     const used = new Set(expand([...new Set(direct)], this.items).map((e) => e.url));
     for (const u of Object.keys(this.items)) if (!used.has(u)) delete this.items[u];
+    for (const u of used) if (isFigma(u)) this.items[u] ??= unknown(u, Date.now());
     // Each space's links: by hand on it and on its agents, then its branch's PR and its
     // Claude sessions', less those hidden, then what they bring along; agents' the same
     // with their space's own (by hand and its branch's), for the agents list.

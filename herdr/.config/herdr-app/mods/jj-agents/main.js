@@ -70,11 +70,11 @@ const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
 // Folder colors, as the jj-spaces sidebar draws them.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
-// The PRs an agent's Claude session opened, with their issues and Trello cards, as
+// The PRs an agent's Claude session opened, with their issues, Trello cards and Figma links, as
 // jj-spaces finds them (shared("github")), drawn as jj-spaces/github.js draws them:
-// GitHub's colors, [light, dark], and Trello's blue; a PR's review after its icon, and a
+// GitHub's colors, [light, dark], Trello's blue and Figma's orange; a PR's review after its icon, and a
 // dot on it while GitHub has unread news about it.
-const GREEN = ["#1a7f37", "#3fb950"], PURPLE = ["#8250df", "#a371f7"], GRAY = ["#59636e", "#9198a1"], BLUE = ["#0c66e4", "#579dff"];
+const GREEN = ["#1a7f37", "#3fb950"], PURPLE = ["#8250df", "#a371f7"], GRAY = ["#59636e", "#9198a1"], BLUE = ["#0c66e4", "#579dff"], ORANGE = ["#c4501c", "#f0784a"];
 const GH = {
   open: { icon: "mods/jj-spaces/git-pull-request.svg", color: GREEN, label: "Open" },
   draft: { icon: "mods/jj-spaces/git-pull-request-draft.svg", color: GRAY, label: "Draft" },
@@ -87,9 +87,11 @@ const GH = {
   "trello-open": { icon: "mods/jj-spaces/trello.svg", color: BLUE, label: "" },
   "trello-done": { icon: "mods/jj-spaces/trello.svg", color: PURPLE, label: "Done" },
   "trello-archived": { icon: "mods/jj-spaces/trello.svg", color: GRAY, label: "Archived" },
+  figma: { icon: "mods/jj-spaces/figma.svg", color: ORANGE, label: "" },
 };
 const FINAL = new Set(["merged", "closed", "issue-done", "issue-skip", "trello-done", "trello-archived"]);
-const kindOf = (url, it) => it?.kind ?? (/trello\.com\/c\//.test(url) ? "trello" : /\/issues\/\d+/.test(url) ? "issue" : "pr");
+const FIGMA = /^https:\/\/(?:www\.)?figma\.com\//;
+const kindOf = (url, it) => it?.kind ?? (/trello\.com\/c\//.test(url) ? "trello" : FIGMA.test(url) ? "figma" : /\/issues\/\d+/.test(url) ? "issue" : "pr");
 const REVIEW = {
   APPROVED: { icon: "mods/workspace-chrome/check.svg", color: GREEN, label: "Approved" },
   CHANGES_REQUESTED: { icon: "mods/jj-spaces/file-diff.svg", color: ["#cf222e", "#f85149"], label: "Changes requested" },
@@ -101,9 +103,16 @@ const unreadOf = (it) => shared("github")?.unread?.[prKey(it)] ?? null;
 
 function tipOf(url, it) {
   const s = GH[it?.state];
+  if (kindOf(url, it) === "figma") return ["Figma", it?.title, it?.node && `frame ${it.node}`].filter(Boolean).join(" · ");
   if (kindOf(url, it) === "trello") return [it?.repo || "Trello card", it?.list, s?.label, it?.title].filter(Boolean).join(" · ");
   const number = it?.number ?? url.match(/\/(\d+)\/?$/)?.[1] ?? "?";
   return [`${it?.repo ?? ""}#${number}`, s?.label, reviewOf(it)?.label, unreadOf(it) && "New activity", it?.title].filter(Boolean).join(" · ");
+}
+
+// Opens a link in the browser; a Figma one in Figma's app (its figma:// scheme), when there is one.
+async function openUrl(url) {
+  if (FIGMA.test(url) && (await exec("open", [url.replace(/^https:\/\/(?:www\.)?figma\.com\//, "figma://")]).catch(() => null))?.code === 0) return;
+  await exec("open", [url]).catch(() => null);
 }
 
 // One icon per kind, in the state of the one most worth a look, with how many when
@@ -111,8 +120,8 @@ function tipOf(url, it) {
 function kindBadges(urls, items, t, id, space) {
   const dark = Boolean(settings()?.dark);
   const rank = (u) => (!GH[items[u]?.state] ? 4 : FINAL.has(items[u].state) ? 2 : 0) + (unreadOf(items[u]) ? 0 : 1);
-  const fallback = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon };
-  const groups = ["pr", "issue", "trello"].map((kind) => urls.filter((u) => kindOf(u, items[u]) === kind)).filter((g) => g.length);
+  const fallback = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon, figma: GH.figma.icon };
+  const groups = ["pr", "issue", "trello", "figma"].map((kind) => urls.filter((u) => kindOf(u, items[u]) === kind)).filter((g) => g.length);
   return h_flex()
     .flex_none()
     .gap(6)
@@ -136,7 +145,7 @@ function kindBadges(urls, items, t, id, space) {
           if (g.length > 1) return openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: space } });
           const news = unreadOf(items[lead]);
           if (news) setShared("github.read.ask", [...(shared("github.read.ask") ?? []), { key: prKey(items[lead]), at: news.at }]);
-          cx.spawn(async () => { await exec("open", [lead]).catch(() => null); });
+          cx.spawn(async () => { await openUrl(lead); });
         })
         .child(div().relative().flex_none().child(svg(s?.icon ?? fallback[kind]).size(11))
           .when(g.some((u) => unreadOf(items[u])), (d) => d.child(div().absolute().top(-2).right(-3).size(6).rounded(3).bg(UNREAD[dark ? 1 : 0]))))
