@@ -83,7 +83,7 @@ const rgb = (c) => {
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c ?? "");
   return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
 };
-const soft = (t, c) => {
+export const soft = (t, c) => {
   const [a, b] = [rgb(c), rgb(t.chrome)];
   return a && b ? `#${a.map((x, i) => Math.round(x * 0.6 + b[i] * 0.4).toString(16).padStart(2, "0")).join("")}` : c;
 };

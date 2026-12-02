@@ -42,7 +42,7 @@ import { boardInit, boardRender, showPrs } from "./board.js";
 import { previewInit, previewRender } from "./preview.js";
 import { discoverRepos } from "./board-data.js";
 import { publishOrder, spaceRows, treeContext } from "./agent-tree.js";
-import { describeDialog } from "./agent-parts.js";
+import { describeDialog, soft } from "./agent-parts.js";
 import { commandMark, commandsDue, commandsInit, spaceCommand, terminalList } from "./commands.js";
 import { branchTitle, publishNames } from "./names.js";
 import { detailsDue, publishTracked, trackedDue, trackedInit, trackedSection, trackedUrls } from "./tracked.js";
@@ -1198,14 +1198,18 @@ export default class Spaces extends View {
     const hidden = new Set();
     const tree = !collapsed && pref("agents") === "tree" ? treeContext() : null;
     const tints = new Map(filing.list.filter((f) => f.color).map((f) => [f.id, MARK[f.color] ?? t[f.color]]));
-    const draw = (r) => {
+    // A folder's (or Other's) line runs down from its header through its spaces' icons and on
+    // past what's under each, to its last space's last row.
+    const draw = (r, nest) => {
       if (collapsed) return [this.compact(r, t)];
       const terms = terminalList(this, r.w, ps);
       const tint = tints.get(r.folder) ?? null;
       const kids = (tree?.by.get(r.w.id)?.length ?? 0) + terms.length;
-      return [this.row(r, t, tint, kids), ...spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint)];
+      const under = spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint, Boolean(nest && !nest.last));
+      return [this.row(r, t, tint, kids, nest && { more: !nest.last || under.length > 0 }), ...under];
     };
-    const rows = (members, shut) => {
+    const rows = (members, shut, nested) => {
+      const vis = members.filter((r) => !shut || r.w.active);
       for (const r of members) {
         listed.push(r.w.id);
         if (shut && !r.w.active) {
@@ -1213,7 +1217,7 @@ export default class Spaces extends View {
           continue;
         }
         r.n = order.push(r.w.id);
-        out.push(...draw(r));
+        out.push(...draw(r, nested ? { last: r === vis[vis.length - 1] } : null));
       }
     };
     for (const f of filing.list) {
@@ -1222,13 +1226,13 @@ export default class Spaces extends View {
       if (!members.length && (all.length || !empties)) continue;
       const color = f.color ? (MARK[f.color] ?? t[f.color]) : t.dim;
       out.push(collapsed ? this.railHead(f.id, f.name, color, folded.has(f.id), members, t) : this.folderHead(f, color, members, folded.has(f.id), t, filing.list));
-      rows(members, folded.has(f.id));
+      rows(members, folded.has(f.id), true);
     }
     const dragging = this.pressed !== null && Boolean(this.rowsById.get(this.pressed)?.folder);
     const other = filing.other.filter(shown);
     if (this.filed && (other.length || dragging)) {
       out.push(collapsed ? this.railHead("other", "Other", t.border, folded.has("other"), other, t) : this.otherHead(other, folded.has("other"), t));
-      rows(other, folded.has("other"));
+      rows(other, folded.has("other"), true);
     } else rows(other, false);
     if (!sp.length) out.push(machines().find((m) => m.name === null)?.layout === "loading" ? this.loadingRow(t, collapsed) : this.emptyRow(t, collapsed));
     out.push(...this.machineRows(t, collapsed, off));
@@ -1302,8 +1306,7 @@ export default class Spaces extends View {
       .on_mouse_down("right", () => openOverlay({ mod: "jj-menu", kind: "popup", width: 240, height: 260, props: { tab: "folder", target: { id: f.id } } }))
       .on_mouse_move((_e, cx) => this.overHead(f.id, cx))
       .on_mouse_up("left", (_e, cx) => this.upOnHead(f.id, cx))
-      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none())
-      .child(svg("mods/workspace-chrome/folder.svg").size(12).flex_none().text_color(color))
+      .child(this.headIcon(f.id, folded, svg("mods/workspace-chrome/folder.svg").size(12).text_color(color)))
       .child(div().flex_1().min_w(0).truncate().child(f.name))
       .when(Boolean(add), (el) => el.child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).tooltip(add.tip)
         .hover((st) => st.bg(t.selected).text_color(t.foreground))
@@ -1313,16 +1316,29 @@ export default class Spaces extends View {
       .child(div().flex_none().text_color(folded && top ? t[top] : t.dim).child(String(members.length)));
   }
 
+  // A folder header's icon, atop the line through its spaces' icons; the fold arrow in its place while hovered.
+  headIcon(id, folded, icon) {
+    return h_flex().ml(2).w(12).flex_none().items_center().justify_center()
+      .child(this.hoverHead === id ? svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11) : icon);
+  }
+
   // Spaces in no folder; spaces dragged onto it leave theirs.
   otherHead(members, folded, t) {
     const top = urgent(members);
     return h_flex().id("other-head").h(26).mt(6).flex_none().px(8).gap(7).items_center().rounded(6)
       .text_size(11).text_color(t.dim).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
       .when(this.pressed !== null && this.overFolder === "other", (el) => el.bg(t.selected).text_color(t.foreground))
+      .on_hover((hovered, cx) => {
+        const next = hovered ? "other" : this.hoverHead === "other" ? null : this.hoverHead;
+        if (next !== this.hoverHead) {
+          this.hoverHead = next;
+          cx.notify();
+        }
+      })
       .on_mouse_down("left", () => { this.moving = "other"; })
       .on_mouse_move((_e, cx) => this.overHead("other", cx))
       .on_mouse_up("left", (_e, cx) => this.upOnHead("other", cx))
-      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none())
+      .child(this.headIcon("other", folded, svg("mods/workspace-chrome/folder.svg").size(12)))
       .child(div().flex_1().child("Other"))
       .child(div().flex_none().text_color(folded && top ? t[top] : t.dim).child(String(members.length)));
   }
@@ -1433,7 +1449,7 @@ export default class Spaces extends View {
   // A server icon before the name names another machine's space, a monitor this one's, in its folder's color
   // (`tint`); hovered, with `kids` (agents and terminals) under it, the arrow that folds them (fold.js). Dropped
   // on a space of the same machine, a space moves next to it (into its folder); on another machine's, into its folder.
-  row(r, t, tint, kids = 0) {
+  row(r, t, tint, kids = 0, nest = null) {
     const { w, i, g } = r;
     const key = `space:${w.id}`;
     const arrow = kids > 0 && this.hoverRow === key;
@@ -1497,6 +1513,7 @@ export default class Spaces extends View {
       })
       .on_mouse_down("right", () => this.menu(w))
       .when(kids > 0, (el) => el.on_hover(hoverOn(this, key)))
+      .when(Boolean(nest), (el) => el.children(this.blip(t, tint, nest?.more)))
       .child(
         h_flex()
           .gap(9)
@@ -1513,6 +1530,15 @@ export default class Spaces extends View {
           .when(this.links?.get(w.id)?.length > 0, (el) => el.child(kinds(this.links.get(w.id), this.items, t, `gh-${w.id}`, () => openLinks(w.id))))
           .when(Boolean(r.cmd), (el) => el.child(commandMark(`cmd-${w.id}`, r.cmd, t))),
       );
+  }
+
+  // A space's icon on its folder's line: the line from above to it, and on below it when the
+  // folder has more (or the space has rows under it).
+  blip(t, tint, more) {
+    const color = tint ? soft(t, tint) : t.input;
+    const half = (pref("icon") !== "hidden" ? 9 : 6) + 2;
+    const line = () => div().absolute().left(16).w(1.5).bg(color);
+    return [line().top(-7).h(22 - half), ...(more ? [line().top(15 + half).bottom(0)] : [])];
   }
 
   // Its name: its own, else the automatic one (names.js), else Herdr's.

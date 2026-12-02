@@ -96,7 +96,9 @@ tab header and an agent with sub-agents fold (`mods/jj-spaces/fold.js`, `shared(
 this Mac's `jj-state.json`): hovered, the row shows an arrow in place (a space's instead of its
 monitor icon, the others' instead of their elbow's tick), and folded it says how many rows it hides
 ("+3"). A folded space's or tab's agents keep their place in the agent order. ctrl-a z folds every
-space, tab and agent; ctrl-a Z unfolds everything, folders too.
+space, tab and agent; ctrl-a Z unfolds everything, folders too. A folder's header (and Other's) has
+its icon at the left, the arrow in its place while hovered, atop a line that runs down through its
+spaces' icons (`blip`), not indenting them, and on past what's under each (`more` in `spaceRows`).
 
 ctrl-a r opens jj-sessions' review dialog (`mods/jj-sessions/review.js`): paste a PR URL or name a
 PR (#123), branch or revision, and Claude starts in a new worktree and space on it, with

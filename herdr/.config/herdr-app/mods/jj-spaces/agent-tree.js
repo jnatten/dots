@@ -47,8 +47,9 @@ export function publishOrder(ctx) {
 
 // What goes under a space: its agents (in the tree, `ctx`), then its terminals (`terms`, from
 // terminalList), under a header per tab when `tabs` is "always", or "several" and they're in more than one;
-// their lines and machine icons in `tint` (the space's folder's color).
-export function spaceRows(view, w, t, ctx, terms, now, tabs, tint) {
+// their lines and machine icons in `tint` (the space's folder's color). `more`: the folder's line goes
+// on past them to its next space, so their last row doesn't end it.
+export function spaceRows(view, w, t, ctx, terms, now, tabs, tint, more = false) {
   const members = ctx?.by.get(w.id) ?? [];
   if (isFolded(`space:${w.id}`)) {
     for (const a of members) ctx?.order.push(a.address);
@@ -58,10 +59,10 @@ export function spaceRows(view, w, t, ctx, terms, now, tabs, tint) {
     .map((tab) => ({ tab, agents: members.filter((a) => a.tab === tab.id), terms: terms.filter((x) => x.p.tab === tab.id) }))
     .filter((g) => g.agents.length || g.terms.length);
   if (!(tabs === "always" ? groups.length : tabs === "several" && groups.length > 1)) {
-    return [...(ctx ? agentRows(view, members, t, ctx, terms.length, [], tint) : []), ...terminalRows(terms, t, now, [], tint)];
+    return [...(ctx ? agentRows(view, members, t, ctx, terms.length + (more ? 1 : 0), [], tint) : []), ...terminalRows(terms, t, now, [], tint, more)];
   }
   return groups.flatMap((g, i) => {
-    const last = i === groups.length - 1;
+    const last = i === groups.length - 1 && !more;
     const lead = [last ? "" : "│"];
     const shut = isFolded(`tab:${g.tab.id}`);
     const head = tabRow(view, w, g.tab, last, t, tint, shut ? g.agents.length + g.terms.length : 0);
