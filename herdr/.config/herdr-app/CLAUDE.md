@@ -152,7 +152,9 @@ terminals under a header per tab (`spaceRows` in agent-tree.js), when they're in
 or always; a click on a header shows that tab. Its Names option (`names`: herdr, auto) calls
 the spaces and tabs nobody named after their worktree or branch and their panes' programs
 ("Claude Code | fish"), display-only: `mods/jj-spaces/names.js` works them out and shares them as
-`shared("names")` for the tab bar, agents list, pickers and session search.
+`shared("names")` for the tab bar, agents list, pickers and session search. Its Space cards option
+(`card`) puts each space and what's under it on a card of its own, edged in its folder's color (all of
+it for the shown space), in place of the folder's line.
 
 Tracked PRs (`mods/jj-spaces/tracked.js`) are the PRs something holds on purpose: an agent's or a
 space's hand link (the link dialog, `herdr-link.mjs`, a session the board or the review dialog

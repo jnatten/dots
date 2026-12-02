@@ -101,7 +101,9 @@ const BACKFILL = 15 * 60000;
 const BOARD_REPOS = 10 * 60000;
 const BOARD_LIST = 30 * 60000;
 // jj-spacing's Sidebar tab keeps what differs from these.
-const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto" };
+const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off" };
+// Space between spaces drawn on cards (the Space cards pref).
+const CARD_GAP = 6;
 const pref = (key) => shared("jj-spaces")?.[key] ?? PREF_DEFAULTS[key];
 // The machines whose spaces the sidebar hides, "" for this computer; before its filter,
 // shared("spaces.hide-remote") hid every other machine's.
@@ -1200,13 +1202,20 @@ export default class Spaces extends View {
     const tints = new Map(filing.list.filter((f) => f.color).map((f) => [f.id, MARK[f.color] ?? t[f.color]]));
     // A folder's (or Other's) line runs down from its header through its spaces' icons and on
     // past what's under each, to its last space's last row.
+    // With the Space cards pref, a space and what's under it sit on a card of their own, edged in
+    // its folder's color (all of it for the shown space), in place of the folder's line.
+    const card = !collapsed && pref("card") === "on";
     const draw = (r, nest) => {
       if (collapsed) return [this.compact(r, t)];
       const terms = terminalList(this, r.w, ps);
       const tint = tints.get(r.folder) ?? null;
       const kids = (tree?.by.get(r.w.id)?.length ?? 0) + terms.length;
-      const under = spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint, Boolean(nest && !nest.last));
-      return [this.row(r, t, tint, kids, nest && { more: !nest.last || under.length > 0 }), ...under];
+      const line = card ? null : nest;
+      const under = spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint, Boolean(line && !line.last));
+      const rows = [this.row(r, t, tint, kids, line && { more: !line.last || under.length > 0 }), ...under];
+      if (!card) return rows;
+      const edge = r.w.active ? (tint ?? t.accent) : tint ? `${tint}59` : t.border;
+      return [v_flex().flex_none().mt(CARD_GAP).p(3).rounded(10).border_1().border_color(edge).bg(tint ? `${tint}14` : `${t.foreground}0a`).children(rows)];
     };
     const rows = (members, shut, nested) => {
       const vis = members.filter((r) => !shut || r.w.active);
