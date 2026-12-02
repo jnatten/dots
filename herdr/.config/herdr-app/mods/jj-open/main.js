@@ -1,15 +1,18 @@
-// Open a recent location (zoxide's ranked folders and open panes', per machine) as a new
-// space (↵), a tab in the shown space (⌘↵) or a pane beside the focused one (⇧↵); or
+// Open a location (the spaces sidebar's folders first, in their colors, each once: on this
+// computer when it's here, ⌥↵ on another machine; then zoxide's ranked folders and open panes',
+// per machine) as a new space (↵), a tab in the shown space (⌘↵) or a pane beside the focused one (⇧↵); or
 // start Claude Code there in a new space (jj-open.claude, jj-open.claude-worktree).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, machines, theme, props, run, exec, closeOverlay, nextCommand } from "herdr";
+import { spaces, panes, machines, theme, props, run, exec, closeOverlay, nextCommand, shared } from "herdr";
 
 const LIST = 440;
 const CAP = 100;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const CLAUDE = { claude: ["claude"], "claude-worktree": ["claude", "--worktree"] };
+// Folder colors, as the jj-spaces sidebar draws them.
+const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 const RESOLVE = 'p=$1; case $p in "~"*) p="$HOME${p#"~"}";; esac; cd "$p" 2>/dev/null && pwd';
 
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
@@ -85,11 +88,24 @@ export default class Open extends View {
     const open = this.opened();
     const out = [];
     if (/^[~/]/.test(text)) out.push({ name: null, list: [{ path: text, machine: shown()?.machine ?? null, typed: true }], loading: false });
+    // The sidebar's folders, in its order: a row per path on the first machine here that has it
+    // (this computer first), with its places on the others. A path it carried over from another
+    // machine (not its own there) may not exist: ↵ looks first.
+    const folders = (shared("space-folders")?.folders ?? []).flatMap((f) => {
+      const on = this.hosts.map((m) => ({ machine: m, at: f.paths?.[m ?? ""] })).filter((p) => p.at?.paths?.length);
+      return (on[0]?.at.paths ?? []).map((_, i) => {
+        const places = on.map(({ machine, at }) => ({ machine, path: at.paths[i] ?? at.paths[0], check: !at.own }));
+        return { ...places[0], open: open.get(places[0].machine ?? "")?.has(places[0].path) ?? false, folder: f, places };
+      });
+    });
+    const listed = new Set(folders.flatMap((r) => r.places.map((p) => `${p.machine ?? ""}\0${p.path}`)));
+    const found = folders.filter((r) => tokens.every((t) => `${r.folder.name} ${r.places.map((p) => `${tilde(p.path)} ${p.machine ?? ""}`).join(" ")}`.toLowerCase().includes(t)));
+    out.push({ name: "Folders", list: found, total: found.length, loading: false });
     for (const m of this.hosts) {
       const k = m ?? "";
       const ranked = this.ranked[k];
       const here = open.get(k) ?? new Set();
-      const all = [...new Set([...(ranked ?? []), ...here])].map((path) => ({ path, machine: m, open: here.has(path) }));
+      const all = [...new Set([...(ranked ?? []), ...here])].filter((path) => !listed.has(`${k}\0${path}`)).map((path) => ({ path, machine: m, open: here.has(path) }));
       const hits = all.filter((r) => tokens.every((t) => `${tilde(r.path)} ${k}`.toLowerCase().includes(t)));
       out.push({ name: m ?? "This computer", list: hits.slice(0, CAP), total: hits.length, loading: ranked === undefined });
     }
@@ -103,12 +119,13 @@ export default class Open extends View {
   go(it, how, cx, argv) {
     if (!it) return;
     const cur = shown();
+    if (it.places && how !== "space" && cur) it = { ...it, ...(it.places.find((p) => p.machine === (cur.machine ?? null)) ?? {}) };
     if (how !== "space" && cur && (cur.machine ?? null) !== it.machine) {
       this.error = `This space is on ${cur.machine ?? "this computer"}: ↵ opens it as a new space.`;
       return cx.notify();
     }
     cx.spawn(async (cx) => {
-      const folder = it.typed ? await this.resolve(it) : it.path;
+      const folder = it.typed || it.check ? await this.resolve(it) : it.path;
       if (!folder) {
         this.error = `No such folder: ${it.path}`;
         return cx.notify();
@@ -127,7 +144,7 @@ export default class Open extends View {
   }
 
   forget(it) {
-    if (!it || it.typed) return;
+    if (!it || it.typed || it.folder) return;
     const k = it.machine ?? "";
     this.ranked[k] = (this.ranked[k] ?? []).filter((p) => p !== it.path);
     zoxide(["remove", it.path], it.machine).catch(() => {});
@@ -142,8 +159,9 @@ export default class Open extends View {
     const cur = shown();
     const row = (r, i) => {
       const on = i === this.at;
+      const tint = r.folder?.color ? (MARK[r.folder.color] ?? t[r.folder.color]) : t.dim;
       return h_flex()
-        .id(r.typed ? "loc-typed" : `loc-${r.machine ?? ""}:${r.path}`)
+        .id(r.typed ? "loc-typed" : `loc-${r.folder ? `${r.folder.id}-` : ""}${r.machine ?? ""}:${r.path}`)
         .h(32)
         .flex_none()
         .px(10)
@@ -154,9 +172,9 @@ export default class Open extends View {
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .on_click((_e, cx) => this.go(r, "space", cx))
-        .child(h_flex().w(14).flex_none().justify_center().child(svg(ICON(r.typed ? "folder-plus" : "folder")).size(13).text_color(t.dim)))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.typed ? `Open ${r.path}` : label(r.path)))
-        .child(div().flex_none().max_w(280).truncate().text_size(11.5).text_color(t.dim).child(r.typed ? (r.machine ? `on ${r.machine}` : "") : parent(r.path)))
+        .child(h_flex().w(14).flex_none().justify_center().child(svg(ICON(r.typed ? "folder-plus" : "folder")).size(13).text_color(tint)))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.typed ? `Open ${r.path}` : r.folder ? r.folder.name : label(r.path)))
+        .child(div().flex_none().max_w(280).truncate().text_size(11.5).text_color(t.dim).child(r.typed ? (r.machine ? `on ${r.machine}` : "") : r.folder ? [`${r.machine ? `${r.machine} · ` : ""}${tilde(r.path)}`, ...r.places.slice(1).map((p) => `+${p.machine ?? "this computer"}`)].join(" · ") : parent(r.path)))
         .child(h_flex().flex_none().w(36).justify_end().text_size(11).text_color(t.dim).child(r.open ? "open" : ""));
     };
     const children = [];
@@ -176,8 +194,9 @@ export default class Open extends View {
     }
     const empty = items.length === 0 && !sections.some((s) => s.loading);
     const height = Math.min(LIST, empty ? 40 : headers * 26 + items.length * 32);
-    const here = selected && (!cur || (cur.machine ?? null) === selected.machine);
-    const hint = !selected ? "" : [here ? "↵ space · ⌘↵ tab · ⇧↵ pane" : "↵ space", "⌘⇧C claude · ⌥⇧C worktree", selected.typed ? "" : "^D forget"].filter(Boolean).join(" · ");
+    const here = selected && (!cur || (selected.places ?? [selected]).some((p) => (p.machine ?? null) === (cur.machine ?? null)));
+    const there = selected?.places?.[1];
+    const hint = !selected ? "" : [here ? "↵ space · ⌘↵ tab · ⇧↵ pane" : "↵ space", there ? `⌥↵ on ${there.machine ?? "this computer"}` : "", "⌘⇧C claude · ⌥⇧C worktree", selected.typed || selected.folder ? "" : "^D forget"].filter(Boolean).join(" · ");
     return v_flex()
       .id("open")
       .track_focus(this.handle)
@@ -187,6 +206,10 @@ export default class Open extends View {
         const down = e.key === "down" || (ctrl && (e.key === "j" || e.key === "n"));
         const up = e.key === "up" || (ctrl && (e.key === "k" || e.key === "p"));
         if (e.key === "escape") return this.hide();
+        if (e.key === "enter" && e.modifiers.alt && !e.modifiers.platform && !e.modifiers.control && !e.modifiers.shift) {
+          if (there) this.go({ ...selected, ...there }, "space", cx);
+          return cx.stop_propagation();
+        }
         if (down && count) this.at = (this.at + 1) % count;
         else if (up && count) this.at = (this.at + count - 1) % count;
         else if (ctrl && e.key === "d") this.forget(selected);

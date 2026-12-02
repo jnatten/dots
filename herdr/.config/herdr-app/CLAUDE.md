@@ -123,7 +123,10 @@ dragged into one. The spaces sidebar is the only writer; the menu and the folder
 ask it through `shared("space-folders.ask")`. Folded folders are this Mac's
 (`jj-state.json`). A folder's color tints its spaces' monitor/server icons and, in the tree, their
 agents', terminals' and tab headers' lines (softened) and machine icons (`tint` through `spaceRows`;
-`treeLines` and `machineIcon` take it in `jj-agents/parts.js`, copied to `agent-parts.js`).
+`treeLines` and `machineIcon` take it in `jj-agents/parts.js`, copied to `agent-parts.js`). cmd-o
+(`mods/jj-open`) lists the folders first, in their colors (`shared("space-folders")`), each once: on
+this computer when it's there, ⌥↵ opening it on the other machine; ⌘↵ and ⇧↵ take its path on the
+shown space's machine.
 
 A terminal glyph on a space row, the rail and a tab (jj-tabs, from `shared("commands.tabs")`)
 says a command runs there (inside a cyan ring spinning like the agents', after 2 s) or finished
