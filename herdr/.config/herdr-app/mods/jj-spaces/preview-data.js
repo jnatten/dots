@@ -88,7 +88,7 @@ export async function fetchGithub(url) {
         inline: (r.comments?.nodes ?? []).map((c) => ({ path: c.path, line: c.line ?? c.originalLine, hunk: (c.diffHunk ?? "").split("\n").slice(-4).join("\n"), url: c.url, parts: partsOf(c.body, c.bodyHTML) })),
       })),
   ].sort((a, b) => a.at - b.at);
-  const links = [...(n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes?.map((l) => l.url) ?? [], ...cardsIn(n.body), ...figmaIn(writing(n))];
+  const links = [...(n.closingIssuesReferences ?? n.closedByPullRequestsReferences)?.nodes?.map((l) => l.url) ?? [], ...cardsIn(writing(n)), ...figmaIn(writing(n))];
   return {
     kind: pr ? "pr" : "issue", url: n.url, title: n.title, ref: `${n.repository.nameWithOwner}#${n.number}`, state: stateOf(n), review: pr ? n.reviewDecision : null,
     merge: pr ? n.mergeStateStatus : null, meta, author: n.author?.login ?? "ghost", created: at(n.createdAt),

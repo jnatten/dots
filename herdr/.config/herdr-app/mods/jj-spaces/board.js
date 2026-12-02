@@ -177,7 +177,7 @@ function graphOf(items) {
       add(l, it.url, it.kind === "pr" ? "closed by" : "closes");
     }
     for (const u of [...(it.trello ?? []), ...(it.github ?? [])]) {
-      add(it.url, u, "in its description");
+      add(it.url, u, "mentioned");
       add(u, it.url, "mentions it");
     }
   }

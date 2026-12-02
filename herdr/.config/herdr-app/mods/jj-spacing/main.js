@@ -42,7 +42,7 @@ const LINKS = "jj-links";
 const LINK_DEFAULTS = { related: true, trello: true, account: "my.1password.com", key: "op://Private/Trello/key", token: "op://Private/Trello/token" };
 const SWITCHES = [
   { key: "related", label: "Linked issues and PRs", about: "a PR's issues, an issue's PRs" },
-  { key: "trello", label: "Trello cards", about: "from their descriptions" },
+  { key: "trello", label: "Trello cards", about: "from their descriptions and comments" },
 ];
 const FIELDS = [
   { key: "account", label: "1Password account" },

@@ -1,10 +1,9 @@
 // GitHub PRs and issues for the sidebar: the ones Claude Code recorded in a
 // session (its transcript's "pr-link" lines, as Claude desktop reads them), the
 // PR of a branch, and the state of each, asked of GitHub with one GraphQL query.
-// Each comes with what it's linked to: a PR's issues, an issue's PRs, the Trello cards
-// in their descriptions (trello.js asks Trello about those), and the Figma links in their
-// descriptions, comments and reviews (Figma isn't asked: a link shows its file's name from
-// the URL). A PR's badge
+// Each comes with what it's linked to: a PR's issues, an issue's PRs, and the Trello cards
+// and Figma links in their descriptions, comments and reviews (trello.js asks Trello about the
+// cards; Figma isn't asked: a link shows its file's name from the URL). A PR's badge
 // marks its review (approved, changes requested) and, with a dot, GitHub's unread
 // notifications about it (shared("github").unread, by prKey).
 
@@ -93,7 +92,7 @@ export function stateOf(n) {
 const parseUrl = (url) => url.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
 
 export function itemOf(n, at) {
-  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(n.body), figma: figmaIn(writing(n)) };
+  const it = { kind: n.__typename === "Issue" ? "issue" : "pr", url: n.url, repo: n.repository?.nameWithOwner ?? "", number: n.number, title: n.title ?? "", state: stateOf(n), review: n.reviewDecision ?? null, at, links: linkedOf(n).map((l) => l.url), trello: cardsIn(writing(n)), figma: figmaIn(writing(n)) };
   return it.kind === "pr" ? { ...it, closed: Date.parse(n.closedAt) || null, branch: n.headRefName ?? null, fork: Boolean(n.isCrossRepository) } : it;
 }
 
@@ -123,7 +122,7 @@ export function tipOf(it, s) {
 }
 
 // `urls`, then what they bring along: a PR's issues and an issue's PRs (`related`),
-// and the Trello cards in any of their descriptions (`trello`). One hop only, then the
+// and the Trello cards any of them mention (`trello`). One hop only, then the
 // Figma links in any of those.
 // [{ url, via }], via: the URL it came with, null for those in `urls`.
 export function expand(urls, items, { related = true, trello = true } = {}) {
