@@ -86,6 +86,14 @@ The keybind list (prefix+? and cmd-/, `mods/jj-help`, a clone of Herdr's `help`)
 each binding in `keys.json` does from its `DESCRIBE` table: when adding or changing a key, give
 it a line there too (one it doesn't know falls back to Herdr's words for the command).
 
+The command palette (cmd-p, `mods/jj-palette`) lists this setup's features by name, searchable, each
+with the key `keys.json` binds to its action: `entries()` in its main.js, a row per feature with
+its action in keys.json form (so the key shown is found in `keys()`) or an `open` for a dialog that
+needs props, and a `when` that hides it when there's nothing for it to act on (no focused pane or
+agent). Empty, it lists the last picks (its `localStorage`), then every group. When adding a feature
+or a key, give it a row there as well as in jj-help's `DESCRIBE`. Its "Sliders: …" rows open the
+spacing dialog on a tab (`props.tab`). cmd-shift-p is still Herdr's own palette of app commands.
+
 The spacing dialog's Sidebar tab can put the agents under their spaces (`jj-spaces`' Agents
 pref "tree", `mods/jj-spaces/agent-tree.js`): the spaces sidebar draws them, hides the agents
 list's block (`layout.hide`, back on the narrow rail) and sets the agent order. Both draw an agent
@@ -204,7 +212,7 @@ picker on the jj layout, `layouts/.state`) keeps graphite's terminal colors and 
 deeper popover, softer borders and a periwinkle accent. The menus share `mods/jj-spaces/ui.js`: a
 search bar over a hairline (`searchBar`), small section heads, rows lit with a faint accent (`lit`,
 `rowFrame`) and a footer of keycaps (`footer`, `keys`, which turns "↵ open · ^D ^U half page" into
-keycaps and words). jj-sessions, jj-open, jj-menu, jj-spacing, jj-picker, jj-help and jj-workspace keep a copy:
+keycaps and words). jj-sessions, jj-open, jj-menu, jj-spacing, jj-palette, jj-help and jj-workspace keep a copy:
 change jj-spaces' and copy it over, as with `agent-parts.js`.
 
 ## Working on mods

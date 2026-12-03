@@ -18,7 +18,7 @@
     "cmd-shift-l": "layout.switch",
     "cmd-n": "space.new",
     "cmd-shift-n": "jj-tabs.new-window",
-    "cmd-p": "mod.open:jj-picker",
+    "cmd-p": "mod.open:jj-palette",
     "cmd-shift-p": "app.palette",
     "cmd-k": "mod.open:jj-sessions",
     "cmd-o": "mod.open:jj-open",

@@ -88,11 +88,11 @@ const DESCRIBE = {
   "jj-tabs.capture-colors": [TERMINAL, "Open the screen and history in Neovim, with colours"],
   "mod.open:jj-scroll": [TERMINAL, "Scroll mode: vim keys scroll the terminal"],
 
-  "mod.open:jj-picker": [FIND, "Go to a tab"],
+  "mod.open:jj-palette": [FIND, "Command palette: every feature, by name"],
   "mod.open:jj-open": [FIND, "Open a recent folder as a space, tab or pane"],
   "mod.open:jj-workspace": [FIND, "Pick a jj workspace: go to it, preview its jj lb, delete it"],
 
-  "app.palette": [APP, "Command palette"],
+  "app.palette": [APP, "Herdr's command palette: its app commands"],
   "app.settings": [APP, "Settings"],
   "app.help": [APP, "Herdr's own keybind list"],
   "mod.open:jj-help": [APP, "Keybinds (this list)"],

@@ -174,7 +174,7 @@ export default class Spacing extends View {
     this.hint = 0;
     this.link = 0;
     this.side = 0;
-    this.tab = TABS.find(([id]) => id === localStorage.getItem("tab"))?.[0] ?? "spacing";
+    this.tab = TABS.find(([id]) => id === (props()?.tab ?? localStorage.getItem("tab")))?.[0] ?? "spacing";
     this.patterns = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
