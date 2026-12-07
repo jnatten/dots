@@ -2,7 +2,7 @@
 // plan's rate limits as ~/.cache/herdr-claude/limits.json, and this session's model, effort,
 // context use, id and folder as labels on its herdr-core terminal. It also keeps the session's
 // title saying what the session is about (title.ts), until the person renames it themselves,
-// and shows the model, effort and folder among the footer's mode labels, beside the permission mode.
+// and shows the model, context use, effort and folder among the footer's mode labels, beside the permission mode.
 // Loaded in every session through CLAUDE_CODE_PLUGIN_DIRS in settings.json.
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
@@ -43,7 +43,8 @@ async function sync($: EngineInterface) {
     $.session.cwd(),
   ])
 
-  const label = [named(model), effort, folder(cwd, home)].filter(Boolean).join(' · ')
+  const used = context?.percent === undefined ? '' : `ctx ${context.percent}%`
+  const label = [named(model), used, effort, folder(cwd, home)].filter(Boolean).join(' · ')
   if (label !== footer) {
     footer = label
     $.ui.invalidate('ui.render')
