@@ -51,7 +51,8 @@ Claude pushed or set (`gitBranch` is `HEAD` in a jj repo), PRs, issues and Trell
 links in your prompts, Claude's replies and its tool calls (not tool output). The session's links in
 `shared("tasks.sessions")` count too, with their titles from `shared("github")`. A running session with
 a latest update (its terminal's `report.msg`, the sidebar's second line) shows it under its title,
-and it's searched too. Every result says where it is, then a monitor or server icon in its folder's
+and it's searched too. Beside its status it says how long since that status changed, as the sidebar
+does (`shared("agents.changed")`, which jj-agents stamps). Every result says where it is, then a monitor or server icon in its folder's
 color (`folderTint`): its space's folder (`shared("spaces.folder")`), else for an ended session or a PR
 the folder whose paths hold its folder or its repo's checkout. ⌃space previews the
 selected session: `peek.js`, a jj-sessions dialog `{ peek, query, parent }` over the search, fed by

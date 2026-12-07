@@ -66,6 +66,17 @@ const prOf = (url) => {
 const itemProps = (it) => ({ kind: it.kind, repo: it.repo, list: it.list, number: it.number, title: it.title, state: it.state });
 const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
 
+// How long since an agent's status changed, as the sidebar says it (jj-agents' since and duration).
+function changed(address) {
+  const at = shared("agents.changed")?.[address]?.at;
+  if (!at) return "";
+  const m = Math.floor((Date.now() - at) / 60000);
+  if (m < 1) return "<1m";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
 async function sessionOf(pid, on) {
   const text = on
     ? (await exec("sh", ["-c", 'cat "$HOME/.claude/sessions/$1.json" 2>/dev/null', "sh", String(pid)], { on }).catch(() => null))?.stdout
@@ -403,6 +414,8 @@ export default class Sessions extends View {
         .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? ""))));
       const update = kind === "open" ? s.update : null;
       const pr = kind === "pr" ? (shared("board.places") ?? {})[s.it.repo?.toLowerCase()]?.[0] : null;
+      const last = kind === "open" ? s.status : kind === "pr" ? GH[s.it.state]?.label ?? "" : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at);
+      const when = kind === "open" ? changed(s.address) : "";
       return rowFrame(t, `ss-${kind}-${s.id}`, on, update ? ROW_TWO : ROW)
         .on_click((e, cx) => this.go({ kind, s }, cx, e.modifiers.shift, e.modifiers.platform))
         .child(h_flex().w(14).flex_none().justify_center().child(icon))
@@ -410,7 +423,7 @@ export default class Sessions extends View {
         .child(h_flex().flex_none().max_w(240).gap(5).items_center().text_size(11.5).text_color(t.dim)
           .child(div().min_w(0).truncate().child(kind === "pr" ? s.ref : this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
           .child(svg(`mods/workspace-chrome/${(kind === "pr" ? pr?.machine : s.machine) ? "server" : "monitor"}.svg`).size(11).flex_none().text_color(folderTint(kind, s, t) ?? t.dim)))
-        .child(h_flex().flex_none().w(52).justify_end().text_size(11).text_color(t.dim).child(kind === "open" ? s.status : kind === "pr" ? GH[s.it.state]?.label ?? "" : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at)));
+        .child(h_flex().flex_none().w(76).gap(6).justify_end().text_size(11).text_color(t.dim).child(last).when(Boolean(when), (el) => el.child(when)));
     };
     const children = [];
     this.childOf = [];
