@@ -181,7 +181,10 @@ the spaces and tabs nobody named after their worktree or branch and their panes'
 ("Claude Code | fish"), display-only: `mods/jj-spaces/names.js` works them out and shares them as
 `shared("names")` for the tab bar, agents list, pickers and session search. Its Space cards option
 (`card`) puts each space and what's under it on a card of its own, edged in its folder's color (all of
-it for the shown space), in place of the folder's line.
+it for the shown space), in place of the folder's line. Its Compact option (`compact`) draws a space's
+only row under it (one agent without sub-agents, or one terminal) on the space's own line, in place of
+its name and branch (`inlineRow` in agent-tree.js; the name is in the machine icon's tooltip), on a card
+or not.
 
 Tracked PRs (`mods/jj-spaces/tracked.js`) are the PRs something holds on purpose: an agent's or a
 space's hand link (the link dialog, `herdr-link.mjs`, a session the board or the review dialog

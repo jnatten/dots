@@ -203,7 +203,8 @@ export function terminalList(view, w, ps) {
 
 // Drawn as the tree's agent rows: its program's icon, what runs or ran (fish's title without its
 // folder), how long ago and the mark; a terminal at its prompt shows its title, muted.
-export function terminalRows(list, t, now, lead = [], tint = null, more = false) {
+export function terminalRows(list, t, now, lead = [], tint = null, more = false, space = null) {
+  const inline = space !== null;
   const shown = focused()?.pane;
   return list.map(({ p, m }, i) => {
     const name = m?.state === "running" ? bare(p.title) || m.title : m ? m.title : p.name ?? p.title ?? p.program?.name ?? "";
@@ -211,8 +212,8 @@ export function terminalRows(list, t, now, lead = [], tint = null, more = false)
     const pic = agentPref("icon") === "hidden" ? null : icon(p.program, 14, t.foreground);
     return h_flex()
       .id(`tree-term-${p.pane}`)
-      .pl(16)
-      .pr(8)
+      .pl(inline ? 6 : 16)
+      .pr(inline ? 6 : 8)
       .h(26)
       .flex_none()
       .items_center()
@@ -222,11 +223,11 @@ export function terminalRows(list, t, now, lead = [], tint = null, more = false)
       .when(shown === p.pane, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: p.pane }))
-      .children(treeLines(t, [...lead, i === list.length - 1 && !more ? "└" : "├"], 26, tint))
+      .when(!inline, (el) => el.children(treeLines(t, [...lead, i === list.length - 1 && !more ? "└" : "├"], 26, tint)))
       .when(Boolean(pic), (el) => el.child(h_flex().flex_none().h(20).mr(8).items_center().child(pic)))
       .when(agentPref("machine") === "icon", (el) => el.child(machineIcon(t, p.terminal, tint).mr(8)))
       .child(h_flex().flex_1().min_w(0).h(20).gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_color(m ? t.foreground : t.muted).child(name))
+        .child(div().id(`tree-term-text-${p.pane}`).flex_1().min_w(0).truncate().text_color(m ? t.foreground : t.muted).when(inline, (el) => el.tooltip(space)).child(name))
         .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)))
         .when(Boolean(m), (el) => el.child(commandMark(`tree-cmd-${p.pane}`, m, t, 14))));
   });

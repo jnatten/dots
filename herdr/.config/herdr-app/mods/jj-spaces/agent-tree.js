@@ -74,6 +74,19 @@ export function spaceRows(view, w, t, ctx, terms, now, tabs, tint, more = false)
   });
 }
 
+// With the Compact pref, a space's one row (an agent without sub-agents or a terminal) drawn into the
+// space's own: `{ el, term }`, or null when it has more or none. Its name's tooltip says the space's `name`.
+export function inlineRow(view, w, t, ctx, terms, now, tint, name) {
+  if (isFolded(`space:${w.id}`)) return null;
+  const members = ctx?.by.get(w.id) ?? [];
+  if (members.length + terms.length !== 1) return null;
+  if (terms.length) return { el: terminalRows(terms, t, now, [], tint, false, name)[0], term: true };
+  const a = members[0];
+  if (subTree(ctx.all, a.address).length) return null;
+  ctx.order.push(a.address);
+  return { el: agentRow(view, a, [], [], t, ctx, 6, tint, name), term: false };
+}
+
 // The row's lines; while it's hovered, the arrow (foldArrow) in place of its own elbow's tick.
 function linesFor(t, lines, height, tint, mid, arrow) {
   if (!arrow) return treeLines(t, lines, height, tint, mid);
@@ -123,15 +136,16 @@ function agentRows(view, members, t, ctx, after = 0, lead = [], tint = null) {
   });
 }
 
-function agentRow(view, a, lines, subs, t, ctx, pl, tint) {
+function agentRow(view, a, lines, subs, t, ctx, pl, tint, space = null) {
+  const inline = space !== null;
   const term = ctx.terms.get(a.address);
   const tab = ctx.tabs.get(a.tab);
   const desc = describe(a, term?.labels);
   const name = desc ?? (tab?.named ? tab.name : null) ?? telling(a) ?? a.program?.name ?? a.title ?? "";
   const update = clean(term?.report?.msg) || null;
   const line2 = agentPref("line");
-  const under = line2 === "update" ? update : line2 === "space" && tab?.named && tab.name !== name ? tab.name : null;
-  const tip = [desc, tab?.named && tab.name !== name ? tab.name : null, under !== update ? update : null].filter(Boolean);
+  const under = inline ? null : line2 === "update" ? update : line2 === "space" && tab?.named && tab.name !== name ? tab.name : null;
+  const tip = [space, desc, tab?.named && tab.name !== name ? tab.name : null, under !== update ? update : null].filter(Boolean);
   const idle = a.status === "idle" && !a.focused;
   const when = since(a);
   const act = activity(t, a, term?.labels);
@@ -156,7 +170,7 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint) {
   return h_flex()
     .id(`tree-${a.address}`)
     .pl(pl)
-    .pr(8)
+    .pr(inline ? 6 : 8)
     .flex_none()
     .rounded(8)
     .text_size(12.5)

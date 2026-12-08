@@ -41,7 +41,7 @@ import { folderInit, folderRender } from "./folder-dialog.js";
 import { boardInit, boardRender, showPrs } from "./board.js";
 import { previewInit, previewRender } from "./preview.js";
 import { discoverRepos } from "./board-data.js";
-import { publishOrder, spaceRows, treeContext } from "./agent-tree.js";
+import { inlineRow, publishOrder, spaceRows, treeContext } from "./agent-tree.js";
 import { describeDialog, soft } from "./agent-parts.js";
 import { commandMark, commandsDue, commandsInit, spaceCommand, terminalList } from "./commands.js";
 import { branchTitle, publishNames } from "./names.js";
@@ -102,7 +102,7 @@ const BACKFILL = 15 * 60000;
 const BOARD_REPOS = 10 * 60000;
 const BOARD_LIST = 30 * 60000;
 // jj-spacing's Sidebar tab keeps what differs from these.
-const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off" };
+const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off", compact: "off" };
 // Space between spaces drawn on cards (the Space cards pref).
 const CARD_GAP = 6;
 const pref = (key) => shared("jj-spaces")?.[key] ?? PREF_DEFAULTS[key];
@@ -1214,8 +1214,9 @@ export default class Spaces extends View {
       const tint = tints.get(r.folder) ?? null;
       const kids = (tree?.by.get(r.w.id)?.length ?? 0) + terms.length;
       const line = card ? null : nest;
-      const under = spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint, Boolean(line && !line.last));
-      const rows = [this.row(r, t, tint, kids, line && { more: !line.last || under.length > 0 }), ...under];
+      const one = pref("compact") === "on" ? inlineRow(this, r.w, t, tree, terms, now, tint, this.nameOf(r.w)) : null;
+      const under = one ? [] : spaceRows(this, r.w, t, tree, terms, now, pref("tabs"), tint, Boolean(line && !line.last));
+      const rows = [this.row(r, t, tint, one ? 0 : kids, line && { more: !line.last || under.length > 0 }, one), ...under];
       if (!card) return rows;
       const edge = r.w.active ? (tint ?? t.accent) : tint ? `${tint}59` : t.border;
       return [v_flex().flex_none().mt(CARD_GAP).p(3).rounded(10).border_1().border_color(edge).bg(tint ? `${tint}14` : `${t.foreground}0a`).children(rows)];
@@ -1461,7 +1462,7 @@ export default class Spaces extends View {
   // A server icon before the name names another machine's space, a monitor this one's, in its folder's color
   // (`tint`); hovered, with `kids` (agents and terminals) under it, the arrow that folds them (fold.js). Dropped
   // on a space of the same machine, a space moves next to it (into its folder); on another machine's, into its folder.
-  row(r, t, tint, kids = 0, nest = null) {
+  row(r, t, tint, kids = 0, nest = null, inline = null) {
     const { w, i, g } = r;
     const key = `space:${w.id}`;
     const arrow = kids > 0 && this.hoverRow === key;
@@ -1533,14 +1534,14 @@ export default class Spaces extends View {
           .when(pref("icon") !== "hidden", (el) => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?")))
           .child(arrow
             ? foldArrow(key, tint ?? t.muted, 12).w(12).when(pref("icon") === "hidden", (el) => el.ml(2.5).mr(-2.5))
-            : div().id(`space-machine-${w.id}`).flex_none().flex().items_center().text_color(tint ?? t.dim).tooltip(w.machine ?? "This machine")
+            : div().id(`space-machine-${w.id}`).flex_none().flex().items_center().text_color(tint ?? t.dim).tooltip(inline ? `${name} \u00b7 ${w.machine ?? "This machine"}` : (w.machine ?? "This machine"))
               .when(pref("icon") === "hidden", (el) => el.pl(2.5).mr(-2.5))
               .child(svg(`mods/workspace-chrome/${w.machine ? "server" : "monitor"}.svg`).size(12)))
-          .child(div().flex_shrink(1).min_w(48).when(pref("branch") !== "hidden", (el) => el.max_w(150)).truncate().text_color(t.foreground).child(name))
-          .child(g ? this.gitTail(g, name, t) : div().flex_1())
+          .when(!inline, (el) => el.child(div().flex_shrink(1).min_w(48).when(pref("branch") !== "hidden", (el) => el.max_w(150)).truncate().text_color(t.foreground).child(name)))
+          .child(inline ? inline.el.flex_1().min_w(0).ml(-6) : g ? this.gitTail(g, name, t) : div().flex_1())
           .when(kids > 0 && isFolded(key), (el) => el.child(foldCount(kids, t)))
           .when(this.links?.get(w.id)?.length > 0, (el) => el.child(kinds(this.links.get(w.id), this.items, t, `gh-${w.id}`, () => openLinks(w.id))))
-          .when(Boolean(r.cmd), (el) => el.child(commandMark(`cmd-${w.id}`, r.cmd, t))),
+          .when(Boolean(r.cmd) && !inline?.term, (el) => el.child(commandMark(`cmd-${w.id}`, r.cmd, t))),
       );
   }
 
