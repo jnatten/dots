@@ -15,15 +15,17 @@
     "position": "top"
   },
   "jj-agents": {
-    "icon": "hidden",
     "machine": "off",
+    "icon": "hidden",
     "line": "off"
   },
   "jj-spaces": {
     "agents": "tree",
     "tabs": "several",
     "icon": "hidden",
-    "terminals": "commands"
+    "terminals": "commands",
+    "card": "on",
+    "compact": "on"
   },
   "jj-board": {
     "repos": [
