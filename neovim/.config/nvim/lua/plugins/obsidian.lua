@@ -24,10 +24,6 @@ return {
 			return title or os.date("%Y%m%d%H%M%S")
 		end,
 		attachments = { folder = "/" },
-		callbacks = {
-			enter_note = function()
-				vim.opt_local.conceallevel = 2
-			end,
-		},
+		ui = { enable = false },
 	},
 }
