@@ -1,4 +1,4 @@
-local vault = vim.fn.expand("~/Documents/notes")
+local vault = vim.fn.expand("~/notes")
 
 return {
 	"obsidian-nvim/obsidian.nvim",
