@@ -164,8 +164,9 @@ async function resumeAt(id, cwd, on, space = null) {
 // it there, then becomes Claude (--worktree takes the worktree over). A text (a branch name or
 // revision) is looked for as a local bookmark, one on origin, then a revision (a revset's
 // head); not found, Claude gets the raw prompt instead. Failing, it says so and waits.
-// args: repo name branch pull rev text prompt raw-prompt
-const BOOT = String.raw`repo=$1 name=$2 branch=$3 pull=$4 rev=$5 text=$6 task=$7 raw=$8
+// A title names the session (claude --name), where that Claude has it.
+// args: repo name branch pull rev text prompt raw-prompt title
+const BOOT = String.raw`repo=$1 name=$2 branch=$3 pull=$4 rev=$5 text=$6 task=$7 raw=$8 title=$9
 dim() { printf '\033[2m%s\033[0m\n' "$*"; }
 fail() { printf '\033[31m%s\033[0m\nPress enter to close. ' "$*"; read -r _; exit 1; }
 count() { printf '%s' "$1" | grep -c .; }
@@ -208,23 +209,25 @@ if [ -n "$rev" ]; then
   else git -C "$dir" checkout -q --detach "$rev" || fail "Couldn't move to $what."; fi
 fi
 cd "$dir" || fail "$dir isn't there."
-if [ -n "$task" ]; then exec claude --worktree "$(basename "$dir")" "$task"; fi
-exec claude --worktree "$(basename "$dir")"`;
+set --
+[ -n "$title" ] && claude --help 2>/dev/null | grep -q -e '--name <' && set -- --name "$title"
+if [ -n "$task" ]; then exec claude --worktree "$(basename "$dir")" "$@" "$task"; fi
+exec claude --worktree "$(basename "$dir")" "$@"`;
 
 // A new Claude session in the repo at `path` on `machine` (null: this computer), in the
 // checkout itself or in a worktree of its own named `name`. Started on `branch` (on origin,
 // fetched first), `pull` (a fork's PR, by GitHub's pull/<n>/head ref), `rev` (a revision the
 // repo has) or `text` (a branch name or revision to look for; `taskRaw` the prompt when it
-// isn't found); `task` its first message. In a worktree it's all done by its new space's
+// isn't found); `task` its first message, `title` its name. In a worktree it's all done by its new space's
 // terminal (BOOT), so the space shows at once; in the checkout, before Claude starts. The
 // spaces sidebar links it to `url` once it runs (shared("board.link.ask")). "" or what went wrong.
-export async function startNew({ path, machine, worktree: own, name, branch, pull, rev, text, url, task, taskRaw }) {
+export async function startNew({ path, machine, worktree: own, name, branch, pull, rev, text, url, task, taskRaw, title }) {
   const on = machine ?? null;
   if ((await missing([path], on)).size) return `${tilde(path)} isn't there${on ? ` on ${on}` : ""}.`;
   const known = terminals().map((t) => t.address);
   const ask = (cwd) => url && setShared("board.link.ask", [...(shared("board.link.ask") ?? []), { url, cwd, machine: on, known, at: Date.now() }]);
   if (own) {
-    const args = [path, name, branch ?? "", pull ? String(pull) : "", rev ?? "", text ?? "", task ?? "", taskRaw ?? task ?? ""];
+    const args = [path, name, branch ?? "", pull ? String(pull) : "", rev ?? "", text ?? "", task ?? "", taskRaw ?? task ?? "", title ?? ""];
     run("space.new", { folder: path, machine: on ?? "", argv: ["sh", "-c", BOOT, "sh", ...args] });
     // The hook's folder: <repo>/.claude/worktrees/<name, / as ->, git's named after its branch.
     ask(`${path}/.claude/worktrees`);
@@ -240,10 +243,11 @@ export async function startNew({ path, machine, worktree: own, name, branch, pul
     if (m.code !== 0) return `Couldn't move to ${branch}: ${why(m)}`;
   }
   const s = await spaceFor(path, on);
+  const argv = ["claude", ...(title ? ["--name", title] : [])];
   if (s) {
     run("space.select", { id: s.id });
-    run("tab.new", { space: s.id, folder: path, argv: ["claude"], ...(task && { task }) });
-  } else run("space.new", { folder: path, machine: on ?? "", argv: ["claude"], ...(task && { task }) });
+    run("tab.new", { space: s.id, folder: path, argv, ...(task && { task }) });
+  } else run("space.new", { folder: path, machine: on ?? "", argv, ...(task && { task }) });
   ask(path);
   return "";
 }

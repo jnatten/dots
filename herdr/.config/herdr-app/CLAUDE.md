@@ -111,7 +111,8 @@ spaces' icons (`blip`), not indenting them, and on past what's under each (`more
 
 ctrl-a r opens jj-sessions' review dialog (`mods/jj-sessions/review.js`): paste a PR URL or name a
 PR (#123), branch or revision, and Claude starts in a new worktree and space on it, with
-`/jj-review` first, so the skill's trunk()..@ and checks are that code. The space shows at once:
+`/jj-review` first, so the skill's trunk()..@ and checks are that code, and the session named
+"Review: <PR title> #<n>" (`claude --name`, as /rename names it). The space shows at once:
 its terminal fetches, makes the worktree and moves it there before it becomes Claude (sessions.js'
 `startNew` and its `BOOT` script, with `branch`, `pull` for a fork's PR, or `text` to look for). A GitHub URL goes to that repo's
 checkout (`shared("board.places")`), the rest to the shown space's repo.

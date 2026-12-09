@@ -3,7 +3,8 @@
 // so the skill's trunk()..@ is what was named and its checks run on that code. A GitHub URL
 // reviews in that repo's checkout (shared("board.places"), the spaces sidebar's), the rest in
 // the shown space's repo. A fork's PR comes by GitHub's pull/<n>/head ref. What can't be
-// found is handed to the skill as it was typed, on the repo as it is.
+// found is handed to the skill as it was typed, on the repo as it is. The session is named
+// "Review: <PR title> #<n>" (or "Review: <what was typed>"), as /rename would.
 // A jj-sessions overlay with props { review: true, folder, machine } (the shown space's).
 
 import { div, svg } from "gpui-kit";
@@ -62,7 +63,7 @@ function go(view, cx) {
           if (!repo) throw new Error("The shown space's repo isn't on GitHub: paste the PR's URL.");
         }
         const n = t.pr ?? t.number;
-        const r = await exec("gh", ["pr", "view", String(n), "-R", repo, "--json", "number,url,headRefName,isCrossRepository"], { timeout: 30000 });
+        const r = await exec("gh", ["pr", "view", String(n), "-R", repo, "--json", "number,title,url,headRefName,isCrossRepository"], { timeout: 30000 });
         pr = r.code === 0 ? JSON.parse(r.stdout) : null;
         if (!pr) throw new Error(`gh couldn't see ${repo}#${n}: ${(r.stderr || "").trim().split("\n").pop()}`);
       }
@@ -72,6 +73,7 @@ function go(view, cx) {
         machine: t.place.machine,
         worktree: true,
         name: pr ? `review-${pr.number}` : `review-${slug(t.text)}`,
+        title: pr ? `Review: ${pr.title} #${pr.number}` : `Review: ${t.text}`,
         ...(pr ? (pr.isCrossRepository ? { pull: pr.number } : { branch: pr.headRefName }) : { text: t.text }),
         url: pr?.url ?? null,
         // On it: the skill reviews trunk()..@ (and links the PR); not found, what was typed, as typed.
