@@ -44,6 +44,6 @@ Nits
 - path:line — suggestion
 ```
 
-Write "None" under an empty heading. One or two lines per item. No praise, no diff summary.
+Write "None" under an empty heading. Keep each item to its location, the problem and the evidence. No praise, no diff summary.
 
 A good change can have no findings. Don't invent problems to fill the sections.
