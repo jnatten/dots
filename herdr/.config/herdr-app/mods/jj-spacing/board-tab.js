@@ -5,7 +5,7 @@
 // columns hide (`hideEmpty`). Kept as shared("jj-board") (jj-spaces/board-data.js's DEFAULTS).
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { h_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { lit } from "./ui.js";
 
@@ -118,6 +118,7 @@ export function boardTab(view, t) {
     .child(Input.new(view.addRepo).flex_1().min_w(0).h(28).px(8).items_center().rounded(6).border(1)
       .border_color(view.editing === "add-repo" ? t.accent : t.input).bg(t.background).text_color(t.foreground)));
   if (view.addError) children.push(div().px(8).flex_none().text_size(11.5).text_color(t.blocked).child(view.addError));
+  const rowAt = [];
   let boardsShown = false;
   list.forEach((r, i) => {
     if (r.kind === "board" && !boardsShown) {
@@ -133,10 +134,14 @@ export function boardTab(view, t) {
       }
       children.push(section("Board"));
     }
+    rowAt.push(children.length);
     children.push(row(r, i));
   });
   return {
-    body: v_flex().id("board-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar().children(children),
+    children,
+    rowAt,
+    at: view.board,
+    gap: 2,
     reset: Object.keys(shared(KEY) ?? {}).length ? () => setShared(KEY, {}) : null,
     resetLabel: "Reset to defaults",
     hint: view.editing === "add-repo" ? "↵ add · esc close" : "↑↓ choose · space toggle · a add repo · tab sidebar · esc close",

@@ -4,7 +4,7 @@
 // (shared("commands.seen")) to tick. Kept as shared("jj-commands").
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { h_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { lit } from "./ui.js";
 
@@ -90,12 +90,17 @@ export function commandsTab(view, t) {
       .child(Input.new(view.addProgram).flex_1().min_w(0).h(28).px(8).items_center().rounded(6).border(1)
         .border_color(view.editing === "add-program" ? t.accent : t.input).bg(t.background).text_color(t.foreground)),
   ];
+  const rowAt = [];
   list.forEach((r, i) => {
     if (r.kind === "seen" && list[i - 1]?.kind !== "seen") children.push(section("Ran lately"));
+    rowAt.push(children.length);
     children.push(row(r, i));
   });
   return {
-    body: v_flex().id("command-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar().children(children),
+    children,
+    rowAt,
+    at: view.command,
+    gap: 2,
     reset: Object.keys(shared(KEY) ?? {}).length ? () => setShared(KEY, {}) : null,
     resetLabel: "Reset to defaults",
     hint: view.editing === "add-program" ? "↵ add · esc close" : "↑↓ choose · space toggle · a add program · tab spacing · esc close",

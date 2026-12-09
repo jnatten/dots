@@ -20,7 +20,7 @@
 // What isn't in the layout is saved in jj-settings.json by jj-limits.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { layout, theme, props, closeOverlay, appHome, readTextFile, writeTextFile, shared, setShared } from "herdr";
 import { keys, lit } from "./ui.js";
 import { boardTab, boardTabInit, boardKey } from "./board-tab.js";
@@ -176,6 +176,8 @@ export default class Spacing extends View {
     this.hint = 0;
     this.link = 0;
     this.side = 0;
+    this.scrolls = Object.fromEntries(TABS.map(([id]) => [id, ScrollHandle.new()]));
+    this.reveal = 0;
     this.tab = TABS.find(([id]) => id === (props()?.tab ?? localStorage.getItem("tab")))?.[0] ?? "spacing";
     this.patterns = null;
     this.handle = cx.focus_handle();
@@ -315,7 +317,9 @@ export default class Spacing extends View {
       .child(segmented(t, "bars", BARS, values.bars, (mode) => { this.at = ROWS.length; edit((root) => bars(root, mode)); }));
     const changed = ROWS.some((r) => values[r.key] !== DEFAULT[r.key]) || values.bars !== "always";
     return {
-      body: v_flex().flex_1().min_h(0).gap(4).children(ROWS.map(row)).child(titleBars),
+      children: [...ROWS.map(row), titleBars],
+      at: this.at,
+      gap: 4,
       reset: changed ? () => edit((root) => (spacing(root, DEFAULT), bars(root, "always"))) : null,
       resetLabel: "Reset to defaults",
       hint: "↑↓ choose · ←→ change · tab hints · esc close",
@@ -344,9 +348,9 @@ export default class Spacing extends View {
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(p.example));
     };
     return {
-      body: v_flex().id("hint-list").flex_1().min_h(0).gap(2).overflow_y_scroll()
-        .children((this.patterns ?? []).map(row))
-        .when(this.patterns?.length === 0, (el) => el.child(div().p(8).text_color(t.dim).child("Couldn't read jj-copy/patterns.json."))),
+      children: this.patterns?.length === 0 ? [div().p(8).flex_none().text_color(t.dim).child("Couldn't read jj-copy/patterns.json.")] : (this.patterns ?? []).map(row),
+      at: this.hint,
+      gap: 2,
       reset: Object.keys(shared(HINTS) ?? {}).length ? () => setShared(HINTS, {}) : null,
       resetLabel: "Reset to defaults",
       hint: "↑↓ choose · space toggle · tab links · esc close",
@@ -395,13 +399,16 @@ export default class Spacing extends View {
       .on_click((_e, cx) => { setShared("jj-links.connect", Date.now()); cx.notify(); })
       .child(trello?.state === "ok" ? "Refresh" : "Connect");
     return {
-      body: v_flex().flex_1().min_h(0).gap(4)
-        .children(SWITCHES.map(row))
-        .child(div().px(8).pt(10).pb(2).flex_none().text_size(11).text_color(t.dim).child("Where 1Password keeps Trello's key and token"))
-        .children(FIELDS.map(field))
-        .child(h_flex().px(8).pt(6).gap(8).flex_none().items_center()
+      children: [
+        ...SWITCHES.map(row),
+        div().px(8).pt(10).pb(2).flex_none().text_size(11).text_color(t.dim).child("Where 1Password keeps Trello's key and token"),
+        ...FIELDS.map(field),
+        h_flex().px(8).pt(6).gap(8).flex_none().items_center()
           .child(div().flex_1().min_w(0).text_size(11.5).text_color(trello?.state === "error" && on("trello") ? t.blocked : t.dim).child(status ?? ""))
-          .when(on("trello") && trello?.state !== "busy", (el) => el.child(connect))),
+          .when(on("trello") && trello?.state !== "busy", (el) => el.child(connect)),
+      ],
+      at: this.link,
+      gap: 4,
       reset: Object.keys(shared(LINKS) ?? {}).length ? () => {
         setShared(LINKS, {});
         for (const f of FIELDS) this.fields[f.key].set_value(LINK_DEFAULTS[f.key]);
@@ -425,11 +432,20 @@ export default class Spacing extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.label))
       .child(segmented(t, `side-${r.store}-${r.key}`, r.options, prefValue(r), (v) => { this.side = i; setPref(r, v); }));
     const section = (store) => div().px(8).pt(6).flex_none().text_size(11).text_color(t.dim).child(SECTIONS[store]);
+    const children = [];
+    const rowAt = [];
+    SIDEBAR_ROWS.forEach((r, i) => {
+      if (SIDEBAR_ROWS[i - 1]?.store !== r.store) children.push(section(r.store));
+      rowAt.push(children.length);
+      children.push(row(r, i));
+    });
+    children.push(div().px(8).pt(10).flex_none().text_size(11.5).text_color(t.dim)
+      .child("The agent's title is Claude's /rename or AI title, or the title another agent sets. The latest update is Claude's summary of its last turn. Right-click an agent to give it a description of its own or hide its description. Under their space, the agents list shows only on the narrow rail. Terminals go under their space after its agents: those running a command or that finished one you haven't focused since, or all of them. Tabs puts them under a header per tab, always or when they're in more than one; click a header to show that tab. Automatic names call a space nobody named after its worktree or branch, and a tab after its panes' programs; a name you give wins. Space cards put each space and what's under it on a card of its own, edged in its folder's color (all of it for the shown space), in place of the folder's line. Compact draws a space's only agent or terminal on the space's own line, in place of its name."));
     return {
-      body: v_flex().flex_1().min_h(0).gap(4)
-        .children(SIDEBAR_ROWS.flatMap((r, i) => [...(SIDEBAR_ROWS[i - 1]?.store !== r.store ? [section(r.store)] : []), row(r, i)]))
-        .child(div().px(8).pt(10).text_size(11.5).text_color(t.dim)
-          .child("The agent's title is Claude's /rename or AI title, or the title another agent sets. The latest update is Claude's summary of its last turn. Right-click an agent to give it a description of its own or hide its description. Under their space, the agents list shows only on the narrow rail. Terminals go under their space after its agents: those running a command or that finished one you haven't focused since, or all of them. Tabs puts them under a header per tab, always or when they're in more than one; click a header to show that tab. Automatic names call a space nobody named after its worktree or branch, and a tab after its panes' programs; a name you give wins. Space cards put each space and what's under it on a card of its own, edged in its folder's color (all of it for the shown space), in place of the folder's line. Compact draws a space's only agent or terminal on the space's own line, in place of its name.")),
+      children,
+      rowAt,
+      at: this.side,
+      gap: 4,
       reset: Object.keys(PREFS).some((store) => Object.keys(shared(store) ?? {}).length) ? () => { for (const store of Object.keys(PREFS)) setShared(store, {}); } : null,
       resetLabel: "Reset to defaults",
       hint: "↑↓ choose · ←→ change · tab commands · esc close",
@@ -439,6 +455,12 @@ export default class Spacing extends View {
   render() {
     const t = theme();
     const view = this.tab === "hints" ? this.hints(t) : this.tab === "links" ? this.links(t) : this.tab === "board" ? boardTab(this, t) : this.tab === "sidebar" ? this.sidebar(t) : this.tab === "commands" ? commandsTab(this, t) : this.spacing(t);
+    // Moving up shows what heads the picked row too (a section's name), as does wrapping to the first.
+    if (this.reveal) {
+      const child = (i) => view.rowAt?.[i] ?? i;
+      this.scrolls[this.tab].scroll_to_item(this.reveal > 0 && view.at > 0 ? child(view.at) : view.at > 0 ? child(view.at - 1) + 1 : 0);
+      this.reveal = 0;
+    }
     const tab = ([id, label]) => div().id(`tab-${id}`).px(10).py(5).rounded(7).cursor_pointer()
       .text_color(this.tab === id ? t.foreground : t.muted)
       .when(this.tab === id, (el) => el.bg(lit(t)))
@@ -454,6 +476,7 @@ export default class Spacing extends View {
       .on_key_down((e, cx) => {
         if (e.key === "escape") return closeOverlay(props().overlay);
         if (!this.key(e)) return;
+        this.reveal = { up: -1, k: -1, down: 1, j: 1 }[e.key] ?? 0;
         cx.stop_propagation();
         cx.notify();
       })
@@ -461,7 +484,7 @@ export default class Spacing extends View {
       .bg(t.popover)
       .text_size(13)
       .child(h_flex().h(48).flex_none().px(12).gap(2).items_center().border_b_1().border_color(t.border).font_medium().children(TABS.map(tab)))
-      .child(v_flex().flex_1().min_h(0).px(12).py(10).child(view.body))
+      .child(v_flex().id(`body-${this.tab}`).flex_1().min_h(0).px(12).py(10).gap(view.gap).overflow_y_scrollbar().track_scroll(this.scrolls[this.tab]).children(view.children))
       .child(h_flex().h(42).flex_none().px(12).gap(10).items_center().border_t_1().border_color(t.border).text_size(11.5).text_color(t.dim)
         .child(div().id("reset").flex_none().px(9).py(4).rounded(7).border_1().border_color(t.border).text_color(view.reset ? t.muted : t.dim)
           .when(!view.reset, (el) => el.opacity(0.5))
