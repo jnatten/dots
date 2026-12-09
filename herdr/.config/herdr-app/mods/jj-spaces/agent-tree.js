@@ -9,7 +9,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, focused, run, setAgentOrder, shared, setShared } from "herdr";
-import { activity, clean, describe, duration, icon, machineIcon, menu, pref as agentPref, since, statusMark, subRow, subTree, telling, trackChanges, treeLines } from "./agent-parts.js";
+import { activity, clean, describe, duration, icon, machineIcon, menu, pref as agentPref, since, soft, statusMark, subRow, subTree, telling, trackChanges, treeLines, treeReach } from "./agent-parts.js";
 import { terminalRows } from "./commands.js";
 import { foldArrow, foldCount, hoverOn, isFolded, toggleFold } from "./fold.js";
 
@@ -87,13 +87,15 @@ export function inlineRow(view, w, t, ctx, terms, now, tint, name) {
   return { el: agentRow(view, a, [], [], t, ctx, 6, tint, name), term: false };
 }
 
-// The row's lines; while it's hovered, the arrow (foldArrow) in place of its own elbow's tick.
-function linesFor(t, lines, height, tint, mid, arrow) {
-  if (!arrow) return treeLines(t, lines, height, tint, mid);
+// The row's lines; while it's hovered, the arrow (foldArrow) in place of its own elbow's tick, what
+// reaches past it (`reach`) still drawn. `reach` and `down` as treeLines takes them.
+function linesFor(t, lines, height, tint, mid, arrow, reach = 0, down = false) {
+  if (!arrow) return treeLines(t, lines, height, tint, mid, reach, down);
   const last = lines[lines.length - 1];
-  const boxes = treeLines(t, [...lines.slice(0, -1), last === "└" ? "╵" : "│"], height, tint, mid);
+  const boxes = treeLines(t, [...lines.slice(0, -1), last === "└" ? "╵" : "│"], height, tint, mid, reach, down);
   const box = boxes.pop();
-  return [...boxes, box.relative().child(arrow.absolute().left(1).top(mid - 2).size(12))];
+  return [...boxes, box.relative().child(arrow.absolute().left(1).top(mid - 2).size(12))
+    .when(reach > 0, (el) => el.child(div().absolute().left(13).right(0).top(mid + 2.5).h(1.5).bg(tint ? soft(t, tint) : t.input)))];
 }
 
 // A tab's header in the tree: its name, else its automatic one (names.js), else "Tab 2"; brighter
@@ -132,7 +134,8 @@ function agentRows(view, members, t, ctx, after = 0, lead = [], tint = null) {
     const subs = subTree(ctx.all, a.address).map((s) => ({ ...s, lines: [...lead, last ? "" : "│", ...s.lines] }));
     const row = agentRow(view, a, [...lead, last ? "└" : "├"], subs, t, ctx, pl, tint);
     if (isFolded(`agent:${a.address}`)) return [row];
-    return [row, ...subs.map((s) => subRow(t, s, { shown: ctx.shown, compact: true, listed: ctx.listed, pl, tint }))];
+    const reach = lead.length ? 0 : treeReach();
+    return [row, ...subs.map((s, j) => subRow(t, s, { shown: ctx.shown, compact: true, listed: ctx.listed, pl, tint, reach, down: (subs[j + 1]?.lines.length ?? 0) > s.lines.length }))];
   });
 }
 
@@ -152,7 +155,8 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint, space = null) {
   const key = `agent:${a.address}`;
   const folded = isFolded(key);
   const machine = agentPref("machine") === "name" && a.address.includes("/") ? a.address.split("/")[0] : null;
-  const pic = agentPref("icon") === "hidden" ? null : icon(a.program, 14, t.foreground);
+  const pic = agentPref("icon") === "shown" ? icon(a.program, 14, t.foreground) : null;
+  const reach = lines.length === 1 ? treeReach() : 0;
   const toggle = (_e, cx) => {
     cx.stop_propagation();
     toggleFold(key);
@@ -182,7 +186,7 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint, space = null) {
     .on_click(() => run("pane.focus", { pane: a.pane }))
     .on_mouse_down("right", () => menu(a))
     .when(subs.length > 0, (el) => el.on_hover(hoverOn(view, key)))
-    .children(linesFor(t, lines, under ? 39 : 26, tint, under ? 10 : 13, subs.length > 0 && view.hoverRow === key ? foldArrow(key, tint ?? t.muted) : null))
+    .children(linesFor(t, lines, under ? 39 : 26, tint, under ? 10 : 13, subs.length > 0 && view.hoverRow === key ? foldArrow(key, tint ?? t.muted) : null, reach, subs.length > 0 && !folded))
     .when(Boolean(pic), (el) => el.child(h_flex().id(`tree-icon-${a.address}`).flex_none().h(20).mr(8).items_center().when(Boolean(under), (el) => el.self_start())
       .when(subs.length > 0, (el) => el.on_click(toggle))
       .child(pic)))

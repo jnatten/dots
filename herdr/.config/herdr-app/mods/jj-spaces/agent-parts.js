@@ -21,6 +21,10 @@ export const MODE = "jj.description.mode";
 // jj-spacing's Sidebar tab keeps what differs from these.
 export const PREF_DEFAULTS = { icon: "shown", description: "title", line: "space", machine: "name" };
 export const pref = (key) => shared("jj-agents")?.[key] ?? PREF_DEFAULTS[key];
+// The Icon pref's "indent": no icon, and in the spaces sidebar's tree the elbow of a row straight
+// under its space and its sub-agents' reach on a level further, as far in as a row under a tab's
+// header (which is set in already).
+export const treeReach = () => (pref("icon") === "indent" ? 13 : 0);
 
 // The Machine pref's "icon": a server for an agent on another machine, a monitor for this one's;
 // `tint`: its space's folder's color (the spaces sidebar's tree).
@@ -78,7 +82,9 @@ export function subTree(all, addr, lead = []) {
 
 // "├", "└", "│", "╵" (a "└" without its tick) or "" per level, square elbows at `mid` in a row
 // `height` tall, reaching 4 above it into the row before; "├" and "│" run on to the row below. `tint` colors them, laid solid
-// over the sidebar's background so where rows' lines overlap doesn't show.
+// over the sidebar's background so where rows' lines overlap doesn't show. The last level reaches
+// `reach` further (treeReach), and with `down` drops from its tick to the row below, where the
+// rows under it hang.
 const rgb = (c) => {
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c ?? "");
   return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
@@ -87,11 +93,13 @@ export const soft = (t, c) => {
   const [a, b] = [rgb(c), rgb(t.chrome)];
   return a && b ? `#${a.map((x, i) => Math.round(x * 0.6 + b[i] * 0.4).toString(16).padStart(2, "0")).join("")}` : c;
 };
-export const treeLines = (t, lines, height = 26, tint, mid = height / 2) => lines.map((l) => {
+export const treeLines = (t, lines, height = 26, tint, mid = height / 2, reach = 0, down = false) => lines.map((l, i) => {
   const color = tint ? soft(t, tint) : t.input;
   const line = (el) => el.border_l(1.5).border_color(color);
   const elbow = line(div().h(mid + 4)).border_b(1.5);
-  const box = v_flex().self_start().mt(-4).w(9).mr(4).flex_none();
+  const end = i === lines.length - 1;
+  const box = v_flex().self_start().mt(-4).w(end ? 9 + reach : 9).mr(4).flex_none()
+    .when(end && down && reach > 0, (el) => el.relative().child(line(div().absolute().left(13).top(mid + 4).h(height - mid))));
   if (l === "└") return box.child(elbow);
   if (l === "├") return box.child(elbow).child(line(div().h(height - mid)));
   if (l === "│") return box.child(line(div().h(height + 4)));
@@ -101,9 +109,10 @@ export const treeLines = (t, lines, height = 26, tint, mid = height / 2) => line
 
 // A sub-agent's row: tree lines `pl` in, its icon, name and state. One with a pane is
 // focused, one without peeked at.
-export function subRow(t, s, { shown, compact, listed, pl, tint }) {
+// `reach` and `down` as treeLines takes them.
+export function subRow(t, s, { shown, compact, listed, pl, tint, reach = 0, down = false }) {
   const k = s.t;
-  const pic = pref("icon") === "hidden" ? null : icon(k.program, 14, t.foreground);
+  const pic = pref("icon") === "shown" ? icon(k.program, 14, t.foreground) : null;
   const on = k.address === shown;
   return h_flex()
     .id(`sub-${k.address}`)
@@ -118,7 +127,7 @@ export function subRow(t, s, { shown, compact, listed, pl, tint }) {
     .when(on, (el) => el.bg(t.raised))
     .hover((s) => s.bg(t.hover))
     .on_click(() => (listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
-    .children(treeLines(t, s.lines, 26, tint))
+    .children(treeLines(t, s.lines, 26, tint, 13, reach, down))
     .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic)))
     .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
     .child(statusMark(t, { status: kidStatus(k, listed) }, compact));

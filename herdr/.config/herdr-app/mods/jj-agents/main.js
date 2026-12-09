@@ -411,7 +411,7 @@ export default class Agents extends View {
       const subs = collapsed ? [] : subTree(all, a.address);
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => subRow(t, s, { shown, compact: byPriority, listed: this.listed, pl: pref("icon") === "hidden" ? 14 : 39 }))];
+      return [r, ...subs.map((s) => subRow(t, s, { shown, compact: byPriority, listed: this.listed, pl: pref("icon") === "shown" ? 39 : 14 }))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
@@ -460,7 +460,7 @@ export default class Agents extends View {
     }
 
     const row = (a, i, subs = []) => {
-      const pic = pref("icon") === "hidden" ? null : icon(a.program, 16, t.foreground);
+      const pic = pref("icon") === "shown" ? icon(a.program, 16, t.foreground) : null;
       const more = detail.get(a.address);
       const term = terms.get(a.address);
       const desc = describe(a, term?.labels);

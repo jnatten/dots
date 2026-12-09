@@ -12,7 +12,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { terminals, window, focused, hc, run, shared, setShared } from "herdr";
-import { duration, icon, machineIcon, pref as agentPref, treeLines } from "./agent-parts.js";
+import { duration, icon, machineIcon, pref as agentPref, treeLines, treeReach } from "./agent-parts.js";
 
 // jj-spacing/commands-tab.js's SKIP.
 export const SKIP = ["nvim", "vim", "vi", "hx", "emacs", "nano", "less", "man", "lazygit", "jjui", "tig", "gitui", "htop", "btop", "top", "k9s", "yazi", "ranger", "lf", "ssh", "mosh", "tmux", "zellij"];
@@ -209,7 +209,7 @@ export function terminalRows(list, t, now, lead = [], tint = null, more = false,
   return list.map(({ p, m }, i) => {
     const name = m?.state === "running" ? bare(p.title) || m.title : m ? m.title : p.name ?? p.title ?? p.program?.name ?? "";
     const when = m ? duration(now - (m.at ?? m.since)) : null;
-    const pic = agentPref("icon") === "hidden" ? null : icon(p.program, 14, t.foreground);
+    const pic = agentPref("icon") === "shown" ? icon(p.program, 14, t.foreground) : null;
     return h_flex()
       .id(`tree-term-${p.pane}`)
       .pl(inline ? 6 : 16)
@@ -223,7 +223,7 @@ export function terminalRows(list, t, now, lead = [], tint = null, more = false,
       .when(shown === p.pane, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: p.pane }))
-      .when(!inline, (el) => el.children(treeLines(t, [...lead, i === list.length - 1 && !more ? "└" : "├"], 26, tint)))
+      .when(!inline, (el) => el.children(treeLines(t, [...lead, i === list.length - 1 && !more ? "└" : "├"], 26, tint, 13, lead.length ? 0 : treeReach())))
       .when(Boolean(pic), (el) => el.child(h_flex().flex_none().h(20).mr(8).items_center().child(pic)))
       .when(agentPref("machine") === "icon", (el) => el.child(machineIcon(t, p.terminal, tint).mr(8)))
       .child(h_flex().flex_1().min_w(0).h(20).gap(6).items_center()

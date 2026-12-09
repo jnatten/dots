@@ -11,7 +11,8 @@
 // terminals go under them too, whether those go under a header per tab, what the spaces and
 // tabs nobody named are called, whether each space sits on a card of its own and whether a space's
 // only agent or terminal goes on the space's own line (Compact), kept as
-// shared("jj-spaces"), and whether the agents list (jj-agents) shows each agent's icon,
+// shared("jj-spaces"), and whether the agents list (jj-agents) shows each agent's icon (or, under
+// their space, a longer line in its place: Indented),
 // its machine (by name, by an icon before it, or not at all) and what it says of it: its own
 // title or nothing, and under it its space and tab, its latest update or nothing, kept as
 // shared("jj-agents").
@@ -68,7 +69,7 @@ const SIDEBAR_ROWS = [
   { store: "jj-spaces", key: "names", label: "Names", options: [["herdr", "Herdr's"], ["auto", "Automatic"]] },
   { store: "jj-spaces", key: "card", label: "Space cards", options: [["off", "Off"], ["on", "On"]] },
   { store: "jj-spaces", key: "compact", label: "Compact", options: [["off", "Off"], ["on", "On"]] },
-  { store: "jj-agents", key: "icon", label: "Icon", options: SHOWN },
+  { store: "jj-agents", key: "icon", label: "Icon", options: [["shown", "Shown"], ["indent", "Indented"], ["hidden", "Hidden"]] },
   { store: "jj-agents", key: "machine", label: "Machine", options: [["name", "Name"], ["icon", "Icon"], ["off", "Off"]] },
   { store: "jj-agents", key: "description", label: "Description", options: [["title", "Agent's title"], ["off", "Off"]] },
   { store: "jj-agents", key: "line", label: "Second line", options: [["space", "Space \u00b7 tab"], ["update", "Latest update"], ["off", "Off"]] },
@@ -440,7 +441,7 @@ export default class Spacing extends View {
       children.push(row(r, i));
     });
     children.push(div().px(8).pt(10).flex_none().text_size(11.5).text_color(t.dim)
-      .child("The agent's title is Claude's /rename or AI title, or the title another agent sets. The latest update is Claude's summary of its last turn. Right-click an agent to give it a description of its own or hide its description. Under their space, the agents list shows only on the narrow rail. Terminals go under their space after its agents: those running a command or that finished one you haven't focused since, or all of them. Tabs puts them under a header per tab, always or when they're in more than one; click a header to show that tab. Automatic names call a space nobody named after its worktree or branch, and a tab after its panes' programs; a name you give wins. Space cards put each space and what's under it on a card of its own, edged in its folder's color (all of it for the shown space), in place of the folder's line. Compact draws a space's only agent or terminal on the space's own line, in place of its name."));
+      .child("The agent's title is Claude's /rename or AI title, or the title another agent sets. The latest update is Claude's summary of its last turn. Right-click an agent to give it a description of its own or hide its description. Under their space, the agents list shows only on the narrow rail. Terminals go under their space after its agents: those running a command or that finished one you haven't focused since, or all of them. Tabs puts them under a header per tab, always or when they're in more than one; click a header to show that tab. Automatic names call a space nobody named after its worktree or branch, and a tab after its panes' programs; a name you give wins. Space cards put each space and what's under it on a card of its own, edged in its folder's color (all of it for the shown space), in place of the folder's line. Compact draws a space's only agent or terminal on the space's own line, in place of its name. An Indented agent has no icon, but under their space its line runs on a level further, so it sits in from the spaces as under a tab's header; in the agents' own list it's as Hidden."));
     return {
       children,
       rowAt,

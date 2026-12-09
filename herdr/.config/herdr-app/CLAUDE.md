@@ -184,7 +184,10 @@ the spaces and tabs nobody named after their worktree or branch and their panes'
 it for the shown space), in place of the folder's line. Its Compact option (`compact`) draws a space's
 only row under it (one agent without sub-agents, or one terminal) on the space's own line, in place of
 its name and branch (`inlineRow` in agent-tree.js; the name is in the machine icon's tooltip), on a card
-or not.
+or not. The agents' Icon option has a third value, Indented (`jj-agents`' `icon: "indent"`): no icon, but in
+the tree the elbow of a row straight under its space reaches on a level further (`treeReach` in
+`jj-agents/parts.js`), so it sits in from the spaces' names as far as one under a tab's header, and an agent with sub-agents drops a line from it to theirs; the agents' own list draws it
+as Hidden.
 
 Tracked PRs (`mods/jj-spaces/tracked.js`) are the PRs something holds on purpose: an agent's or a
 space's hand link (the link dialog, `herdr-link.mjs`, a session the board or the review dialog
