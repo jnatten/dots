@@ -102,7 +102,7 @@ const BACKFILL = 15 * 60000;
 const BOARD_REPOS = 10 * 60000;
 const BOARD_LIST = 30 * 60000;
 // jj-spacing's Sidebar tab keeps what differs from these.
-const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off", compact: "off" };
+const PREF_DEFAULTS = { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off", compact: "off", closed: "day" };
 // Space between spaces drawn on cards (the Space cards pref).
 const CARD_GAP = 6;
 const pref = (key) => shared("jj-spaces")?.[key] ?? PREF_DEFAULTS[key];

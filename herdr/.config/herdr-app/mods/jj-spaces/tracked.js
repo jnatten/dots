@@ -3,7 +3,8 @@
 // once an agent or a space holds it on purpose (a link by hand, herdr-link.mjs, a session the
 // board or the review dialog started, a PR Claude recorded), not through its branch alone, or
 // by `t` on the board. Untracked by hand, it keeps who held it then (`by`), so only a new holder
-// tracks it again; a day after it's merged or closed it untracks itself. The spaces sidebar is
+// tracks it again; once it's merged or closed it untracks itself, after a day or what the spacing
+// dialog's Sidebar tab says (`closed` in shared("jj-spaces"): at once, an hour). The spaces sidebar is
 // the only writer and shares the shown ones as shared("prs.tracked") ([{ url, at }]); the others
 // ask it through shared("prs.track.ask") ([{ url, on }]), showing the change at once.
 
@@ -24,7 +25,8 @@ const shaped = (v) => ({ prs: v?.prs ?? {} });
 const trackedOf = async (on) => shaped((await docOf(NAME, on)).value);
 const updateTracked = (on, update) => updateDoc(NAME, on, shaped, update);
 const newer = (a, b) => !b || (a.at ?? 0) > (b.at ?? 0);
-const expired = (it, now) => ended(it) && Boolean(it.closed) && now - it.closed > DAY;
+const KEEP = { now: 0, hour: 3600000, day: DAY };
+const expired = (it, now) => ended(it) && Boolean(it.closed) && now - it.closed >= (KEEP[shared("jj-spaces")?.closed] ?? DAY);
 
 function holdersOf(...maps) {
   const out = new Map();

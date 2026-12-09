@@ -195,7 +195,8 @@ started, a move), a PR Claude recorded in its transcript, or `t` on the board; a
 doesn't count until ^L (or its pin) in the link dialog links it by hand. They live in the `jj-prs` herdr-core document on every machine,
 `{ prs: { url: { on, at, by? } } }`, the newest `at` winning. Untracking (the sidebar row's ×, `t`
 again) keeps who held it then in `by`, so only a new holder tracks it again; a day after it's merged
-or closed (`closed`, GitHub's `closedAt`, in `shared("github").items`) it untracks itself. The spaces
+or closed (`closed`, GitHub's `closedAt`, in `shared("github").items`) it untracks itself, or an hour or at once
+(the Sidebar tab's Merged or closed, `jj-spaces`' `closed`: day, hour, now). The spaces
 sidebar is the only writer and shares those shown as `shared("prs.tracked")`; the board asks through
 `shared("prs.track.ask")`. Each open one's row says whose move it is ("Your review" when GitHub's
 `review-requested:@me` has it, "Changes requested", "Checks failed", "Approved", "Waiting for
