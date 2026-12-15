@@ -167,7 +167,9 @@ the code is unknown), until it is
 (`mods/jj-spaces/commands.js`). A command is a program in front of a shell (`panes()`' `program`)
 that isn't an agent and isn't skipped: the spacing dialog's Commands tab
 (`mods/jj-spacing/commands-tab.js`, `jj-commands` in `jj-settings.json`) skips editors, pagers,
-TUIs and ssh by default. Each window tracks on its own in memory; the one that focuses it sets
+TUIs and ssh by default. An entry added there with a space or `*` is a command line rather than a
+program (`jj log`, `jj log*` for it with any arguments), matched against fish's title while it runs,
+which has the line's first 20 characters (`lineSkipped` in commands.js). Each window tracks on its own in memory; the one that focuses it sets
 `jj.seen=<ms>` on the terminal so the others let go. The exit code and command line come from
 fish (`fish/.config/fish/config.fish`, commands over 2 s) as `jj.exit=<code>:<epoch s>` and
 `jj.cmd`; without them the command is what the terminal's title said while it ran. The session

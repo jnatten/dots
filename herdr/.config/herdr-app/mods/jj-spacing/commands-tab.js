@@ -1,7 +1,9 @@
 // The spacing dialog's Commands tab: which programs in front of a shell don't count as a
 // running command (no mark on their space or tab, jj-spaces/commands.js). The defaults, on
 // unless turned off (`keep`), those added here (`skip`), and those that ran lately
-// (shared("commands.seen")) to tick. Kept as shared("jj-commands").
+// (shared("commands.seen")) to tick. An added entry with a space or * is a command line
+// instead, as fish's title has it while it runs: exact, * for any text ("jj log*").
+// Kept as shared("jj-commands").
 
 import { div, svg } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
@@ -13,6 +15,8 @@ const SKIP = ["nvim", "vim", "vi", "hx", "emacs", "nano", "less", "man", "lazygi
 const KEY = "jj-commands";
 const DEFAULTS = { skip: [], keep: [] };
 const value = () => ({ ...DEFAULTS, ...(shared(KEY) ?? {}) });
+// jj-spaces/commands.js's isLine.
+const isLine = (s) => /[\s*]/.test(s);
 
 function save(change) {
   const next = change(value());
@@ -27,7 +31,8 @@ function rows() {
   const about = (id, kind) => (named.has(id) && named.get(id).toLowerCase() !== id ? `${named.get(id)} · ${kind}` : kind);
   return [
     ...SKIP.map((id) => ({ kind: "default", id, about: about(id, "default"), on: !keep.has(id) })),
-    ...cfg.skip.filter((id) => !SKIP.includes(id)).map((id) => ({ kind: "added", id, about: about(id, "added"), on: true })),
+    ...cfg.skip.filter((id) => !SKIP.includes(id) && !isLine(id)).map((id) => ({ kind: "added", id, about: about(id, "added"), on: true })),
+    ...cfg.skip.filter(isLine).map((id) => ({ kind: "line", id, about: id.includes("*") ? "pattern" : "exact", on: true })),
     ...[...named.keys()].filter((id) => !listed.has(id)).map((id) => ({ kind: "seen", id, about: about(id, "ran lately"), on: false })),
   ];
 }
@@ -39,11 +44,12 @@ function toggle(row) {
 
 export function commandsTabInit(view) {
   view.command = 0;
-  view.addProgram = InputState.new({ placeholder: "Add a program: its process name, e.g. k9s" });
+  view.addProgram = InputState.new({ placeholder: "Add a program (k9s) or a command line (jj log, or jj log* for any after it)" });
   view.addProgram.on("focus", (_e, cx) => { view.editing = "add-program"; cx.notify(); });
   view.addProgram.on("blur", (_e, cx) => { view.editing = null; cx.notify(); });
   view.addProgram.on("submit", (_e, cx) => {
-    const id = view.addProgram.value().trim().toLowerCase();
+    const typed = view.addProgram.value().trim().replace(/\s+/g, " ");
+    const id = isLine(typed) ? typed : typed.toLowerCase();
     if (id) save((c) => (SKIP.includes(id) ? { ...c, keep: c.keep.filter((p) => p !== id) } : { ...c, skip: [...c.skip.filter((p) => p !== id), id] }));
     view.addProgram.set_value("");
     view.handle.focus();
@@ -85,13 +91,14 @@ export function commandsTab(view, t) {
     .child(div().flex_none().text_size(11.5).text_color(t.dim).child(r.about));
   const section = (label) => div().px(8).pt(8).pb(2).flex_none().text_size(11).text_color(t.dim).child(label);
   const children = [
-    section("Not counted as running: ticked programs never mark their space or tab"),
+    section("Not counted as running: ticked programs and command lines never mark their space or tab"),
     h_flex().px(8).py(2).flex_none()
       .child(Input.new(view.addProgram).flex_1().min_w(0).h(28).px(8).items_center().rounded(6).border(1)
         .border_color(view.editing === "add-program" ? t.accent : t.input).bg(t.background).text_color(t.foreground)),
   ];
   const rowAt = [];
   list.forEach((r, i) => {
+    if (r.kind === "line" && list[i - 1]?.kind !== "line") children.push(section("Command lines: fish's title has their first 20 characters, * is any text"));
     if (r.kind === "seen" && list[i - 1]?.kind !== "seen") children.push(section("Ran lately"));
     rowAt.push(children.length);
     children.push(row(r, i));
@@ -103,6 +110,6 @@ export function commandsTab(view, t) {
     gap: 2,
     reset: Object.keys(shared(KEY) ?? {}).length ? () => setShared(KEY, {}) : null,
     resetLabel: "Reset to defaults",
-    hint: view.editing === "add-program" ? "↵ add · esc close" : "↑↓ choose · space toggle · a add program · tab spacing · esc close",
+    hint: view.editing === "add-program" ? "↵ add · esc close" : "↑↓ choose · space toggle · a add · tab spacing · esc close",
   };
 }

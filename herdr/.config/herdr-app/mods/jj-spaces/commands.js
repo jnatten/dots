@@ -4,7 +4,8 @@
 // running, and finished while its pane wasn't
 // focused in this window (on screen), until it is. A command is a program that's neither a shell nor
 // an agent (agents report a status) nor on the skip list (the spacing dialog's Commands tab,
-// shared("jj-commands")); only one going back to its shell finishes, so an agent ending never
+// shared("jj-commands"): programs, and command lines matched against fish's title while it
+// runs); only one going back to its shell finishes, so an agent ending never
 // does. Each window keeps its own; the one that focuses it sets jj.seen on the terminal, so the
 // others let go too. fish's postexec puts the exit code there as jj.exit=<code>:<epoch s>, and
 // the command line as jj.cmd.
@@ -23,18 +24,41 @@ const SETTLE = 600;
 const SEEN = 20;
 const RANK = { failed: 4, ok: 3, unknown: 2, running: 1 };
 
+// fish_title cuts the command line at this many characters.
+const CUT = 20;
+
 export const programId = (program) => (program.key === "program" ? program.name : program.key).toLowerCase();
+
+// A skip entry with a space or * is a command line (jj-spacing/commands-tab.js's isLine): exact, * for any text.
+const isLine = (s) => /[\s*]/.test(s);
+const oneSpaced = (s) => s.trim().replace(/\s+/g, " ");
+const literal = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+const glob = (s) => new RegExp("^" + s.split("*").map(literal).join(".*") + "$");
 
 function skipped() {
   const cfg = shared("jj-commands") ?? {};
   const keep = new Set((cfg.keep ?? []).map((p) => p.toLowerCase()));
-  return new Set([...SKIP.filter((p) => !keep.has(p)), ...(cfg.skip ?? []).map((p) => p.toLowerCase())]);
+  const added = cfg.skip ?? [];
+  return {
+    programs: new Set([...SKIP.filter((p) => !keep.has(p)), ...added.filter((p) => !isLine(p)).map((p) => p.toLowerCase())]),
+    lines: added.filter(isLine).map(oneSpaced).map((p) => [glob(p), [...p].length > CUT ? glob([...p].slice(0, CUT).join("") + "*") : null]),
+  };
+}
+
+// fish's title is the line's first CUT characters, one space and the folder. A pattern longer
+// than that matches a cut line on its own first CUT characters.
+function lineSkipped(title, lines) {
+  const raw = (title ?? "").replace(/ [~/]\S*$/, "");
+  const line = raw.replace(/\s+/g, " ").trimStart();
+  const cut = [...raw].length >= CUT;
+  return lines.some(([whole, start]) => whole.test(line.trimEnd()) || (cut && start?.test(line)));
 }
 
 function front(p, skip) {
   if (p.status || p.program?.agent) return "agent";
   if (!p.program || p.program.shell) return "shell";
-  return skip.has(p.program.key.toLowerCase()) || skip.has(p.program.name.toLowerCase()) ? "skip" : "command";
+  if (skip.programs.has(p.program.key.toLowerCase()) || skip.programs.has(p.program.name.toLowerCase())) return "skip";
+  return skip.lines.length && lineSkipped(p.title, skip.lines) ? "skip" : "command";
 }
 
 // Whether this window has the pane focused, on screen. A focused layout terminal block has no pane.

@@ -17,7 +17,7 @@
 // its machine (by name, by an icon before it, or not at all) and what it says of it: its own
 // title or nothing, and under it its space and tab, its latest update or nothing, kept as
 // shared("jj-agents").
-// Its Commands tab picks which programs don't count as a running command for the space and
+// Its Commands tab picks which programs and command lines don't count as a running command for the space and
 // tab marks (jj-spaces/commands.js), kept as shared("jj-commands") (commands-tab.js).
 // What isn't in the layout is saved in jj-settings.json by jj-limits.
 
