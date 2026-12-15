@@ -15,17 +15,16 @@
     "position": "top"
   },
   "jj-agents": {
-    "machine": "off",
-    "icon": "hidden",
-    "line": "off"
+    "line": "off",
+    "machine": "off"
   },
   "jj-spaces": {
     "agents": "tree",
-    "tabs": "several",
+    "compact": "on",
     "icon": "hidden",
-    "terminals": "commands",
     "card": "on",
-    "compact": "on"
+    "closed": "now",
+    "terminals": "commands"
   },
   "jj-board": {
     "repos": [
@@ -38,7 +37,10 @@
   },
   "jj-commands": {
     "skip": [
-      "sofka"
+      "sofka",
+      "jj log *",
+      "jj log",
+      "jj lb"
     ]
   }
 }
