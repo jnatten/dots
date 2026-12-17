@@ -32,7 +32,7 @@ window on that side, brings it to the front through System Events (macOS asks He
 that once) and walks its focus to the pane nearest the edge it came in by.
 
 Links added by hand in the link dialog (ctrl-a g for the focused agent, ctrl-a G for
-the space) and the Waiting mark (ctrl-a H) aren't in any file: they live in the
+the space) and the Waiting mark (ctrl-a h) aren't in any file: they live in the
 `jj-links` herdr-core document on the machine each space and agent is on
 (`mods/jj-spaces/docs.js`), so every screen sees the same ones. An agent also has its
 space's own links (by hand and its branch's PR).
