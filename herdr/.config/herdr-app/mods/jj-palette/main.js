@@ -72,7 +72,7 @@ function entries() {
   const list = [
     { group: CLAUDE, title: "New Claude session", action: { command: "tab.new", args: { name: "Claude", argv: ["claude"] } }, detail: "A new tab with Claude Code", words: "claude code agent" },
     { group: CLAUDE, title: "New Claude session in a worktree", action: { command: "tab.new", args: { name: "Claude", argv: ["claude", "--worktree"] } }, detail: "A new tab with Claude Code in a worktree of its own", words: "claude code agent" },
-    { group: CLAUDE, title: "Search sessions", action: "mod.open:jj-sessions", icon: chrome("search"), detail: "Running sessions, spaces, Waiting, tracked PRs and history", words: "claude find resume history running" },
+    { group: CLAUDE, title: "Search sessions", action: "mod.open:jj-sessions", icon: chrome("search"), detail: "Running sessions, spaces, Waiting, tracked PRs and history, and what was said in them", words: "claude find resume history running transcript full text" },
     { group: CLAUDE, title: "Tasks", action: "jj-spaces.tasks", icon: chrome("layers"), detail: "Every PR, issue and card Claude sessions had, with those sessions", words: "pr issue card trello sessions" },
     { group: CLAUDE, title: "Board", action: "jj-spaces.board", icon: PR, detail: "PRs, issues and Trello boards, with their sessions and links", words: "github pull requests issues trello cards" },
     { group: CLAUDE, title: "Review a PR, branch or revision", action: "jj-spaces.review", icon: "mods/jj-spaces/file-diff.svg", detail: "/jj-review in a new worktree and space", words: "code review pull request" },

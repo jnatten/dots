@@ -56,7 +56,22 @@ does (`shared("agents.changed")`, which jj-agents stamps). Every result says whe
 color (`folderTint`): its space's folder (`shared("spaces.folder")`), else for an ended session or a PR
 the folder whose paths hold its folder or its repo's checkout. ⌃space previews the
 selected session: `peek.js`, a jj-sessions dialog `{ peek, query, parent }` over the search, fed by
-`peek.mjs` run on the machine the session ran on.
+`peek.mjs` run on the machine the session ran on, opening on the message the search found.
+
+It also finds a session by what was said in it: `search.mjs` keeps a SQLite FTS5 index (Node's
+`node:sqlite`, 22.13 or newer) of each machine's transcripts in `~/.cache/herdr-jj-sessions.db`, a row
+per message: its title, the opening (first prompt and first reply), your prompts, Claude's replies, its
+tool calls and their output (the last two capped at 4 KB), ranked in that order. Opening the search
+runs `search.mjs index` on every machine (only what was written since; the first build takes ~10 s,
+"indexing…" in History meanwhile), and a query that has stayed the same for a tick is asked of every
+machine (`search.mjs query`, each word a prefix, a hit a message with every word). A session's best
+message shows under its title with its words marked (`quote`), and the session ranks below the title
+and fields' matches by that message's kind, then its bm25. The overlay has no frame of Herdr's
+(`mod.json`'s `frame: "none"`, as wide as the widest card): it draws its own card, 640 px, or 1180 with
+the preview pane (⌃O) beside the list: the selected session's found message between the prompt that
+led to it and Claude's reply after it (`search.mjs context`), or with nothing found its opening and
+latest prompt and reply. Whether the pane starts open is `jj-sessions`' `preview` in `jj-settings.json`
+(the spacing dialog's Sidebar tab, "Session search").
 
 The board (ctrl-a t, `mods/jj-spaces/board.js`, a jj-spaces overlay) shows every open PR in
 its repos and those involving you, their open issues, and a tab per Trello board, each item

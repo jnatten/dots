@@ -23,7 +23,7 @@ const ORDER = [CLAUDE, SPACES, TABS, PANES, TERMINAL, FIND, APP, IN_TERMINAL, IN
 const DESCRIBE = {
   '{"command":"tab.new","args":{"name":"Claude","argv":["claude"]}}': [CLAUDE, "New tab with a Claude session"],
   '{"command":"tab.new","args":{"name":"Claude","argv":["claude","--worktree"]}}': [CLAUDE, "New tab with a Claude session in a worktree of its own"],
-  "mod.open:jj-sessions": [CLAUDE, "Search sessions: running, spaces, Waiting and history"],
+  "mod.open:jj-sessions": [CLAUDE, "Search sessions: running, spaces, Waiting and history, and what was said in them"],
   "jj-spaces.tasks": [CLAUDE, "Tasks: every PR, issue and card Claude sessions had, with those sessions"],
   "jj-spaces.board": [CLAUDE, "Board: PRs, issues and Trello boards, with their sessions and links"],
   "jj-spaces.describe": [CLAUDE, "Describe the focused agent"],

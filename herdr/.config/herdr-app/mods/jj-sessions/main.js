@@ -14,10 +14,16 @@
 // shared("prs.tracked")) have a section after Waiting: ↵ lists what one is connected to (tasks.js),
 // ⌃↵ opens it on GitHub (the input's submit doesn't say ctrl: on_modifiers_changed keeps it).
 // Each result says where it is, then a monitor or server icon in its folder's color, as the
-// sidebar draws its spaces (folderTint).
+// sidebar draws its spaces (folderTint). A running or ended session is also found by what was
+// said in it: search.mjs, run on every machine, indexes its transcripts when the search opens and
+// answers each query (ask), its best message shown under the session's title (quote) and ranked
+// below the title and fields' matches by its kind (opening, prompts, replies, tool calls,
+// output). ⌃O shows or hides a pane beside the list with the selected result in context
+// (previewPane); jj-sessions' `preview` pref (the spacing dialog's Sidebar tab) says whether it
+// starts open. The overlay has no frame of Herdr's: it draws its own card, wider with the pane.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, ScrollHandle, TextView } from "gpui-base";
 import { agents, terminals, spaces, panes, machines, theme, settings, shared, setShared, props, run, exec, hc, home, readTextFile, closeOverlay, openOverlay } from "herdr";
 import { base, ago, worktree, label, place, missing, resume, bring, facts, script } from "./sessions.js";
 import { GH, taskInit, taskRender } from "./tasks.js";
@@ -28,6 +34,17 @@ import { HEAD, ROW, footer, rowFrame, searchBar, sectionHead } from "./ui.js";
 
 const LIST = 440;
 const ROW_TWO = 46;
+// The card alone, and with the preview pane (mod.json's overlay is as wide as that), its list's
+// width then, and how high its list and pane are.
+const NARROW = 640;
+const WIDE = 1180;
+const LIST_W = 540;
+const BODY = 520;
+const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+// search.mjs' kinds of message, in its rank order: how a transcript-only match ranks among the
+// others' (score), and how the quote and the pane name who wrote it.
+const TIER = [3, 1.8, 1.6, 1.4, 1.2, 1.1];
+const WHO = { title: "Title", you: "You", claude: "Claude", tool: "Tool call", output: "Output" };
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 // Running sessions by what they need, as the agents list's priority sections.
 const URGENCY = [["blocked", "Needs you"], ["done", "Done"], ["working", "Working"], ["idle", "Idle"]];
@@ -131,6 +148,38 @@ async function history(on) {
   return r.code === 0 ? JSON.parse(r.stdout).map((s) => ({ ...s, machine: on })) : [];
 }
 
+// search.mjs run on machine `on` (null: this computer), its JSON answer.
+async function searchOn(on, args) {
+  const r = await script("search.mjs", args, on);
+  const data = JSON.parse(r.stdout || "null");
+  if (!data || data.error) throw new Error(data?.error || r.stderr.trim().split("\n").pop() || "search.mjs failed");
+  return data;
+}
+
+// Behind a searched word: the theme's yellow, faint.
+const markColor = (t) => (/^#[0-9a-f]{6}$/i.test(t.ansi3 ?? "") ? `${t.ansi3}55` : t.selection);
+
+// text as runs, { text, on } where it's in one of marks' [start, end) ranges.
+function runs(text, marks) {
+  const out = [];
+  let at = 0;
+  for (const [a, b] of marks) {
+    if (a > at) out.push({ text: text.slice(at, a), on: false });
+    out.push({ text: text.slice(a, b), on: true });
+    at = b;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), on: false });
+  return out;
+}
+
+// A row's second line for a session found by what was said in it: who said it, then the words.
+function quoteLine(t, q) {
+  return h_flex().w_full().min_w(0).gap(6).items_center().overflow_hidden().whitespace_nowrap().text_size(11.5)
+    .child(div().flex_none().text_color(t.muted).child(WHO[q.who] ?? ""))
+    .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_color(t.dim)
+      .children(runs(q.snip, q.marks).map((r) => div().flex_none().whitespace_nowrap().when(r.on, (el) => el.rounded(3).bg(markColor(t)).text_color(t.foreground)).child(r.text))));
+}
+
 export default class Sessions extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -190,11 +239,24 @@ export default class Sessions extends View {
     this.gone = {};
     this.childOf = [];
     this.scroll = ScrollHandle.new();
+    this.paneScroll = ScrollHandle.new();
+    this.previewOn = (shared("jj-sessions")?.preview ?? "open") === "open";
+    // search.mjs' latest answer per machine ("" this one), { text, hits: Map(id → hit) }; what
+    // was last asked; the indexes still being brought up to date; the pane's context per hit.
+    this.hitsBy = {};
+    this.asked = "";
+    this.indexing = 0;
+    this.searchErrors = {};
+    this.contexts = {};
     this.input = InputState.new({ placeholder: "Search sessions…" });
     this.input.on("change", (_e, cx) => {
       this.text = this.input.value();
       this.at = 0;
       this.error = "";
+      if (!this.text.trim()) {
+        this.hitsBy = {};
+        this.asked = "";
+      }
       cx.notify();
     });
     this.input.on("submit", (e, cx) => {
@@ -227,6 +289,79 @@ export default class Sessions extends View {
         cx.notify();
       });
     }
+    // Each machine's index takes in what was written since it last did, then the query is asked
+    // again there.
+    this.where = where;
+    this.indexing = where.length;
+    for (const on of where) {
+      cx.spawn(async (cx) => {
+        await searchOn(on, ["index"]).catch((e) => (this.searchErrors[on ?? ""] = `${on ?? "This Mac"}: ${e.message}`));
+        this.indexing--;
+        const text = this.text.trim();
+        if (text) this.ask(text, cx, [on]);
+        cx.notify();
+      });
+    }
+    // A query is asked once the text has stayed the same for a tick; the pane's context once
+    // its result has been picked for one.
+    cx.spawn(async (cx) => {
+      let seen = "";
+      for (;;) {
+        await cx.sleep(90);
+        const text = this.text.trim();
+        if (text !== seen) seen = text;
+        else if (text && text !== this.asked) this.ask(text, cx, this.where);
+        const want = this.ctxWant;
+        if (want && !this.contexts[want.key] && this.ctxBusy !== want.key) this.loadContext(want, cx);
+      }
+    });
+  }
+
+  ask(text, cx, where) {
+    this.asked = text;
+    for (const on of where) {
+      cx.spawn(async (cx) => {
+        try {
+          const data = await searchOn(on, ["query", text]);
+          if (this.asked !== text) return;
+          this.hitsBy[on ?? ""] = { text, hits: new Map(data.hits.map((h) => [h.id, { ...h, machine: on }])) };
+          delete this.searchErrors[on ?? ""];
+        } catch (e) {
+          this.searchErrors[on ?? ""] = `${on ?? "This Mac"}: ${e.message}`;
+        }
+        cx.notify();
+      });
+    }
+  }
+
+  // Session id's best message for the query, of every machine's: its answer for this query, or
+  // for one the query grew from or shrank to while the new answer is on its way.
+  found(id) {
+    const now = this.text.trim();
+    let best = null;
+    for (const a of Object.values(this.hitsBy)) {
+      if (!now.startsWith(a.text) && !a.text.startsWith(now)) continue;
+      const h = a.hits.get(id);
+      if (h && (!best || h.kind < best.kind || (h.kind === best.kind && h.r < best.r))) best = h;
+    }
+    return best;
+  }
+
+  loadContext(want, cx) {
+    this.ctxBusy = want.key;
+    cx.spawn(async (cx) => {
+      try {
+        this.contexts[want.key] = await searchOn(want.on, ["context", want.id, String(want.seq), want.text]);
+      } catch (e) {
+        this.contexts[want.key] = { rows: [], error: e.message };
+      }
+      if (this.ctxBusy === want.key) this.ctxBusy = null;
+      if (this.ctxWant?.key === want.key) {
+        const i = this.contexts[want.key].rows.findIndex((r) => r.seq === want.seq);
+        this.paneScroll.scroll_to_item(Math.max(0, i));
+      }
+      cx.notify();
+    });
   }
 
   sections() {
@@ -234,20 +369,26 @@ export default class Sessions extends View {
     const words = f.split(/\s+/).filter(Boolean);
     const items = shared("github")?.items ?? {};
     const tasks = shared("tasks.sessions") ?? {};
-    // Every word is in one of its fields; a session also gets `hit`, the branch, PR or issue
-    // that has a word its title and folder don't, shown beside its title.
+    // Every word is in one of its fields, or (a session) a message in its transcript has them
+    // all (`found`, search.mjs'). A session also gets `hit`, the branch, PR or issue that has a
+    // word its title and folder don't, shown beside its title, and `quote`, its found message,
+    // shown under it when the title doesn't have every word.
     const look = (s, session = true) => {
       if (!words.length) return s;
       const plain = `${s.title} ${s.desc ?? ""} ${s.own ?? ""} ${s.update ?? ""} ${s.where ?? ""} ${label(s.cwd)} ${s.cwd} ${s.machine ?? ""} ${s.prompt ?? ""}`.toLowerCase();
       const more = session ? facts(s, items, tasks) : [];
       const all = `${plain} ${more.map((m) => m.search).join(" ")}`;
-      if (!words.every((w) => all.includes(w))) return null;
-      const hit = more.find((m) => words.some((w) => !plain.includes(w) && m.search.includes(w)));
-      return hit ? { ...s, hit } : s;
+      const fields = words.every((w) => all.includes(w));
+      const found = session ? this.found(s.id) : null;
+      if (!fields && !found) return null;
+      const hit = fields ? more.find((m) => words.some((w) => !plain.includes(w) && m.search.includes(w))) : null;
+      const quote = found && found.kind > 0 && !words.every((w) => (s.title ?? "").toLowerCase().includes(w)) ? found : null;
+      return { ...s, fields, ...(hit ? { hit } : {}), ...(found ? { found } : {}), ...(quote ? { quote } : {}) };
     };
     const pick = (list, session = true) => list.map((s) => look(s, session)).filter(Boolean);
     // The title's exact, word-start or inner match, then the folder's or a branch's, PR's or
-    // issue's, then any other field's; ties most recently updated first.
+    // issue's, then any other field's, then a session's transcript by its message's kind; ties
+    // by that message's bm25, then most recently updated first.
     const score = (s) => {
       if (!f) return 0;
       const title = (s.title ?? "").toLowerCase();
@@ -256,9 +397,10 @@ export default class Sessions extends View {
       if (i === 0 || (i > 0 && !/[\p{L}\p{N}]/u.test(title[i - 1]))) return 4;
       if (i > 0 || words.every((w) => title.includes(w))) return 3;
       if (label(s.cwd).toLowerCase().includes(f) || s.hit) return 2;
-      return 1;
+      if (s.fields !== false) return 1.9;
+      return TIER[s.found?.kind] ?? 1;
     };
-    const rank = (list) => list.map((s) => [score(s), s]).sort(([a, x], [b, y]) => b - a || (y.at ?? 0) - (x.at ?? 0)).map(([, s]) => s);
+    const rank = (list) => list.map((s) => [score(s), s]).sort(([a, x], [b, y]) => b - a || (x.found?.r ?? 0) - (y.found?.r ?? 0) || (y.at ?? 0) - (x.at ?? 0)).map(([, s]) => s);
     const ps = panes();
     const colors = shared("space.colors") ?? {};
     const all = spaces().map((w) => ({
@@ -330,7 +472,7 @@ export default class Sessions extends View {
       { name: "Spaces", kind: "space", list: rank(pick(all.filter((w) => !parked.has(w.id)), false)), loading: false },
       { name: "Waiting", kind: "waiting", list: waiting, loading: false },
       { name: "Tracked PRs", kind: "pr", list: tracked, loading: false },
-      { name: "History", kind: "history", list: past.slice(0, 100), total: past.length, loading: this.scanning > 0 },
+      { name: "History", kind: "history", list: past.slice(0, 100), total: past.length, loading: this.scanning > 0 || (words.length > 0 && this.indexing > 0), note: this.scanning > 0 ? "loading…" : "indexing…" },
     ];
   }
 
@@ -370,8 +512,10 @@ export default class Sessions extends View {
   peek(it) {
     if (it?.kind === "pr") return openOverlay({ mod: "jj-spaces", kind: "dialog", width: 0.72, height: 0.88, props: { preview: it.s.url, item: itemProps(it.s.it) } });
     if (it?.kind !== "open" && it?.kind !== "history") return;
-    const { id, machine, cwd, title, own, at, pane, status, branches, prs, refs } = it.s;
-    const peek = { kind: it.kind, id, machine, cwd, title, own, at, pane, status, branches, prs, refs, gone: Boolean(this.goneOf(it.s)) };
+    const { id, machine, cwd, title, own, at, pane, status, branches, prs, refs, found } = it.s;
+    // The found message's words, so it opens on that message.
+    const snip = found && found.kind > 0 ? found.snip.replace(/^…/, "").slice(0, 80) : null;
+    const peek = { kind: it.kind, id, machine, cwd, title, own, at, pane, status, branches, prs, refs, snip, gone: Boolean(this.goneOf(it.s)) };
     openOverlay({ mod: "jj-sessions", kind: "dialog", width: 0.72, height: 0.88, props: { peek, query: this.text.trim(), parent: props()?.overlay } });
   }
 
@@ -413,14 +557,15 @@ export default class Sessions extends View {
         .when(["command", "running", "terminal"].includes(kind) && Boolean(s.where), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(s.where)))
         .when(Boolean(s.hit), (el) => el.child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim).child(svg(s.hit?.icon ?? "").flex_none().size(11).text_color(t.dim)).child(div().min_w(0).truncate().child(s.hit?.text ?? ""))));
       const update = kind === "open" ? s.update : null;
+      const second = s.quote ? quoteLine(t, s.quote) : update ? div().truncate().text_size(11.5).text_color(t.dim).child(update) : null;
       const pr = kind === "pr" ? (shared("board.places") ?? {})[s.it.repo?.toLowerCase()]?.[0] : null;
       const last = kind === "open" ? s.status : kind === "pr" ? GH[s.it.state]?.label ?? "" : kind === "space" ? s.meta : kind === "terminal" ? s.program?.name ?? "" : kind === "command" && s.exit ? `exit ${s.exit}` : ago(s.at);
       const when = kind === "open" ? changed(s.address) : "";
-      return rowFrame(t, `ss-${kind}-${s.id}`, on, update ? ROW_TWO : ROW)
+      return rowFrame(t, `ss-${kind}-${s.id}`, on, second ? ROW_TWO : ROW)
         .on_click((e, cx) => this.go({ kind, s }, cx, e.modifiers.shift, e.modifiers.platform))
         .child(h_flex().w(14).flex_none().justify_center().child(icon))
-        .child(update ? v_flex().flex_1().min_w(0).child(main.w_full()).child(div().truncate().text_size(11.5).text_color(t.dim).child(update)) : main)
-        .child(h_flex().flex_none().max_w(240).gap(5).items_center().text_size(11.5).text_color(t.dim)
+        .child(second ? v_flex().flex_1().min_w(0).child(main.w_full()).child(second) : main)
+        .child(h_flex().flex_none().max_w(this.previewOn ? 150 : 240).gap(5).items_center().text_size(11.5).text_color(t.dim)
           .child(div().min_w(0).truncate().child(kind === "pr" ? s.ref : this.busy === s.id ? "resuming…" : `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd)}${this.goneOf(s) && kind !== "open" ? " · gone" : ""}`))
           .child(svg(`mods/workspace-chrome/${(kind === "pr" ? pr?.machine : s.machine) ? "server" : "monitor"}.svg`).size(11).flex_none().text_color(folderTint(kind, s, t) ?? t.dim)))
         .child(h_flex().flex_none().w(76).gap(6).justify_end().text_size(11).text_color(t.dim).child(last).when(Boolean(when), (el) => el.child(when)));
@@ -428,20 +573,57 @@ export default class Sessions extends View {
     const children = [];
     this.childOf = [];
     let n = 0;
-    for (const { name, kind, list, total, loading } of sections) {
+    for (const { name, kind, list, total, loading, note } of sections) {
       if (!list.length && !loading) continue;
-      children.push(sectionHead(t, name, loading ? "loading…" : total > list.length ? `${list.length} of ${total}` : list.length));
+      children.push(sectionHead(t, name, loading ? note ?? "loading…" : total > list.length ? `${list.length} of ${total}` : list.length));
       for (const s of list) {
         this.childOf[n] = children.length;
         children.push(row(kind === "waiting" ? s.kind : kind, s, n++));
       }
     }
     const empty = items.length === 0 && !sections.some((s) => s.loading);
-    const height = Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * HEAD + items.reduce((sum, it) => sum + (it.kind === "open" && it.s.update ? ROW_TWO : ROW), 0)) + 8;
+    const wide = this.previewOn;
+    const height = wide ? BODY : Math.min(LIST, empty ? 40 : sections.filter((s) => s.list.length || s.loading).length * HEAD + items.reduce((sum, it) => sum + (it.s.quote || (it.kind === "open" && it.s.update) ? ROW_TWO : ROW), 0)) + 8;
+    const session = wide && (selected?.kind === "open" || selected?.kind === "history") ? selected.s : null;
+    const fd = session?.found;
+    this.ctxWant = session ? { key: [fd?.machine ?? session.machine ?? "", session.id, fd?.seq ?? -1, this.text.trim()].join("\0"), on: fd ? fd.machine : session.machine ?? null, id: session.id, seq: fd?.seq ?? -1, text: this.text.trim() } : null;
+    // A newly picked result's pane starts at its found message (loadContext does that once read).
+    if (this.ctxWant?.key !== this.paneKey) {
+      this.paneKey = this.ctxWant?.key;
+      const rows = this.contexts[this.paneKey]?.rows ?? [];
+      this.paneScroll.scroll_to_item(Math.max(0, rows.findIndex((r) => r.seq === this.ctxWant.seq)));
+    }
     const past = selected?.s;
     const resuming = past && [this.goneOf(past) ? this.goneHint(past, "↵", "⇧↵") : `↵ resume${past.machine ? ` on ${past.machine}` : ""}`, past.machine && "⌘↵ bring here"].filter(Boolean).join(" · ");
-    const hint = this.busy ? "" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview"].filter(Boolean).join(" · ");
-    return v_flex()
+    const hint = this.busy ? "" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview", `⌃O ${wide ? "hide" : "show"} pane`].filter(Boolean).join(" · ");
+    const list = v_flex()
+      .id("ss-list")
+      .h(height)
+      .flex_none()
+      .when(wide, (el) => el.w(LIST_W))
+      .px(6)
+      .py(4)
+      .overflow_y_scrollbar()
+      .track_scroll(this.scroll)
+      .children(children)
+      .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child("No matching sessions.")));
+    const card = v_flex()
+      .id("ss-card")
+      .when(wide, (el) => el.w_full().max_w(WIDE))
+      .when(!wide, (el) => el.w(NARROW))
+      .min_h(0)
+      .rounded(12)
+      .border_1()
+      .border_color(t.border)
+      .shadow_2xl()
+      .overflow_hidden()
+      .bg(t.popover)
+      .text_size(13)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(searchBar(t, this.input, "Sessions"))
+      .child(wide ? h_flex().h(height).flex_none().child(list).child(this.previewPane(t, selected, height)) : list)
+      .child(footer(t, [hint, "esc close"].filter(Boolean).join(" · "), this.busy ? "resuming…" : Object.values(this.searchErrors)[0] ?? null, this.error));
+    return h_flex()
       .id("sessions")
       .track_focus(this.handle)
       .on_modifiers_changed((e) => (this.ctrl = e.modifiers.control && !e.modifiers.platform && !e.modifiers.alt))
@@ -459,6 +641,12 @@ export default class Sessions extends View {
           this.peek(selected);
           return cx.stop_propagation();
         }
+        if (ctrl && e.key === "o") {
+          this.previewOn = !this.previewOn;
+          this.scroll.scroll_to_item(this.childOf[this.at] ?? 0);
+          cx.stop_propagation();
+          return cx.notify();
+        }
         const page = ctrl && (e.key === "d" || e.key === "u") ? Math.max(1, Math.floor(height / 2 / ROW)) * (e.key === "d" ? 1 : -1) : 0;
         if (down && count) this.at = (this.at + 1) % count;
         else if (up && count) this.at = (this.at + count - 1) % count;
@@ -468,23 +656,53 @@ export default class Sessions extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .w_full()
+      .size_full()
       .min_h(0)
-      .bg(t.popover)
-      .text_size(13)
-      .child(searchBar(t, this.input, "Sessions"))
-      .child(
-        v_flex()
-          .id("ss-list")
-          .h(height)
-          .flex_none()
-          .px(6)
-          .py(4)
-          .overflow_y_scrollbar()
-          .track_scroll(this.scroll)
-          .children(children)
-          .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child("No matching sessions."))),
-      )
-      .child(footer(t, [hint, "esc close"].filter(Boolean).join(" · "), this.busy ? "resuming…" : null, this.error));
+      .justify_center()
+      .items_start()
+      .on_mouse_down("left", () => this.hide())
+      .child(card);
+  }
+
+  // Beside the list: the selected session's found message between the prompt that led to it and
+  // Claude's reply after it (search.mjs context), its words marked; with no message found, how
+  // it opened and its latest prompt and reply. Another kind of result says what it is.
+  previewPane(t, selected, height) {
+    const pane = v_flex().flex_1().min_w(0).h(height).border_l_1().border_color(t.border);
+    const s = selected?.s;
+    const head = (title, line) => v_flex().flex_none().px(14).py(10).gap(3).border_b_1().border_color(t.border)
+      .child(div().truncate().text_size(14).font_semibold().text_color(t.foreground).child(title || ""))
+      .child(div().truncate().text_size(11.5).text_color(t.dim).child(line.filter(Boolean).join(" · ")));
+    if (!s) return pane.child(div().p(14).text_color(t.dim).child("Nothing picked."));
+    const where = `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd ?? "")}`;
+    if (selected.kind === "pr") return pane.child(head(s.title, [s.ref, GH[s.it.state]?.label, s.it.repo])).child(div().p(14).text_color(t.dim).child("↵ lists its spaces, agents and sessions; ⌃space previews it."));
+    if (selected.kind !== "open" && selected.kind !== "history") return pane.child(head(s.title, [s.where, where, s.program?.name, s.meta]));
+    const want = this.ctxWant;
+    const ctx = want && this.contexts[want.key];
+    const fd = s.found;
+    const line = [where, selected.kind === "open" ? s.status : s.at ? `${ago(s.at)} ago` : null, fd && fd.n > 1 ? `${fd.n} messages match` : fd ? "1 message matches" : null];
+    const mark = markColor(t);
+    const block = (r, i) => {
+      const code = r.who === "tool" || r.who === "output";
+      // A tool call or its output in a code block: its marks move past the opening fence.
+      const shift = code ? 4 : 0;
+      const src = code ? `\`\`\`\n${r.text.replaceAll("```", "ʼʼʼ")}\n\`\`\`` : r.text;
+      let text = TextView.markdown(`sp-${s.id}-${r.seq}`, src).raw_html(false).selectable(true).text_size(12.5).text_color(t.foreground);
+      for (const [a, b] of r.marks) text = text.highlight_range(a + shift, b + shift, mark);
+      return v_flex().id(`sp-b-${s.id}-${r.seq}`).flex_none().p(10).gap(5).rounded(8).border_1()
+        .border_color(fd && r.seq === fd.seq ? t.accent : t.border)
+        .bg(r.who === "you" ? t.raised : t.background)
+        .child(h_flex().gap(6).text_size(11.5).text_color(t.dim)
+          .child(div().font_semibold().text_color(t.foreground).child(WHO[r.who] ?? ""))
+          .child(div().child(r.at ? `${ago(r.at)} ago` : "")))
+        .child(text);
+    };
+    return pane
+      .child(head(s.title, line))
+      .child(!ctx
+        ? h_flex().p(14).gap(6).text_color(t.dim).child(div().frames(SPIN, 90)).child("Reading it…")
+        : ctx.error && !ctx.rows.length
+          ? div().p(14).text_color(t.dim).child(ctx.error)
+          : v_flex().id("sp-list").flex_1().min_h(0).p(10).gap(8).overflow_y_scrollbar().track_scroll(this.paneScroll).children(ctx.rows.map(block)));
   }
 }

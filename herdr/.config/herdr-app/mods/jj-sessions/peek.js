@@ -2,8 +2,9 @@
 // issues, folder and age, then its conversation (peek.mjs, run where the session ran) a block at
 // a time: your prompts, Claude's replies, and each run of tool calls as one line (t lists them).
 // j/k pick a block, ↵ resumes the session (goes to it while it runs), space or esc close.
-// A jj-sessions overlay with props { peek, query, parent }: peek is the search's row, query what
-// was searched (the newest block with all of it is picked first, else the last one), parent the
+// A jj-sessions overlay with props { peek, query, parent }: peek is the search's row (with snip,
+// the start of the message its transcript was found by, whose block is picked first), query what
+// was searched (else the newest block with all of it is picked, else the last one), parent the
 // search, closed too once ↵ has resumed.
 
 import { div, svg } from "gpui-kit";
@@ -40,8 +41,12 @@ function blocksOf(data) {
 
 const textOf = (b) => (b.kind === "tools" ? b.tools.map((c) => `${c.name} ${c.what}`).join(" ") : b.text).toLowerCase();
 
-// The newest block with every word of the search, else the last one.
+// The block the search found (the start of its message's words, peek.snip), else the newest with
+// every word of the search, else the last one.
 function startAt(blocks) {
+  const snip = (props()?.peek?.snip ?? "").toLowerCase();
+  const flat = (b) => (b.kind === "tools" ? "" : b.text.replace(/\s+/g, " ").toLowerCase());
+  for (let i = blocks.length - 1; snip && i >= 0; i--) if (flat(blocks[i]).includes(snip)) return i;
   const words = (props()?.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   for (let i = blocks.length - 1; words.length && i >= 0; i--) if (words.every((w) => textOf(blocks[i]).includes(w))) return i;
   return Math.max(0, blocks.length - 1);

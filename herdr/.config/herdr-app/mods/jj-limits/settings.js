@@ -1,7 +1,8 @@
 // Two files beside the layout, mirrored into shared(), where the mods read and write them:
 // - jj-settings.json (in dots, so shared between machines): the spacing dialog's settings
 //   that aren't in the layout (hints, links, the hidden title bar, space branches, agent
-//   descriptions, the board's repos and Trello boards, the programs that aren't commands). The file wins at start and whenever it changes on disk (a pull); changes
+//   descriptions, the session search's pane, the board's repos and Trello boards, the programs
+//   that aren't commands). The file wins at start and whenever it changes on disk (a pull); changes
 //   made here are written back.
 // - jj-state.json (this Mac's, linked into each window's home by new-window.sh): what
 //   every window on this Mac shows alike (space colors, folded folders, the sidebar's filter:
@@ -13,7 +14,7 @@
 import { appHome, readTextFile, writeTextFile, shared, setShared } from "herdr";
 
 const FILES = [
-  { name: "jj-settings.json", keys: ["jj-copy.hints", "jj-links", "jj-spacing.header", "jj-agents", "jj-spaces", "jj-board", "jj-commands"], fill: false, keepEmpty: false },
+  { name: "jj-settings.json", keys: ["jj-copy.hints", "jj-links", "jj-spacing.header", "jj-agents", "jj-spaces", "jj-sessions", "jj-board", "jj-commands"], fill: false, keepEmpty: false },
   { name: "jj-state.json", keys: ["space.colors", "space-folders.folded", "spaces.hide-remote", "spaces.hidden-machines", "spaces.show-empty", "prs.open", "tree.folded"], fill: true, keepEmpty: true },
 ];
 
