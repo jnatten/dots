@@ -20,7 +20,9 @@
 // below the title and fields' matches by its kind (opening, prompts, replies, tool calls,
 // output). ⌃O shows or hides a pane beside the list with the selected result in context
 // (previewPane); jj-sessions' `preview` pref (the spacing dialog's Sidebar tab) says whether it
-// starts open. The overlay has no frame of Herdr's: it draws its own card, wider with the pane.
+// starts open. ⌃G puts every result in one list ranked against each other, an agent weighed up a
+// little (WEIGHT), and back in groups; its `results` pref says which it starts with. The overlay
+// has no frame of Herdr's: it draws its own card, wider with the pane.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle, TextView } from "gpui-base";
@@ -45,6 +47,11 @@ const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "�
 // others' (score), and how the quote and the pane name who wrote it.
 const TIER = [3, 1.8, 1.6, 1.4, 1.2, 1.1];
 const WHO = { title: "Title", you: "You", claude: "Claude", tool: "Tool call", output: "Output" };
+// In one list, what a result's kind adds to its score: an agent wins a match as good as another
+// result's, but not a better one (a space's whole name beats an agent's title starting with it).
+const WEIGHT = { open: 0.5 };
+// A section that holds results of several kinds, each its own (s.kind).
+const kindOf = (kind, s) => (kind === "waiting" || kind === "all" ? s.kind : kind);
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 // Running sessions by what they need, as the agents list's priority sections.
 const URGENCY = [["blocked", "Needs you"], ["done", "Done"], ["working", "Working"], ["idle", "Idle"]];
@@ -241,6 +248,7 @@ export default class Sessions extends View {
     this.scroll = ScrollHandle.new();
     this.paneScroll = ScrollHandle.new();
     this.previewOn = (shared("jj-sessions")?.preview ?? "open") === "open";
+    this.flat = (shared("jj-sessions")?.results ?? "groups") === "ranked";
     // search.mjs' latest answer per machine ("" this one), { text, hits: Map(id → hit) }; what
     // was last asked; the indexes still being brought up to date; the pane's context per hit.
     this.hitsBy = {};
@@ -426,7 +434,9 @@ export default class Sessions extends View {
     });
     const waiting = all.filter((w) => parked.has(w.id)).flatMap((w) => {
       const mine = rank(pick(open.filter((s) => s.space === w.id))).map((s) => ({ ...s, kind: "open" }));
-      return look(w, false) || mine.length ? [{ ...w, kind: "space" }, ...mine] : [];
+      const me = look(w, false);
+      // Listed only for its sessions' sake (header), it isn't a result of its own in one list.
+      return me || mine.length ? [{ ...(me ?? w), kind: "space", header: !me }, ...mine] : [];
     });
     const sp = spaces();
     const commands = (key) => (shared(key) ?? []).map((c) => ({
@@ -465,7 +475,7 @@ export default class Sessions extends View {
       opened.splice(2, 0, finished);
       opened.splice(4, 0, busy);
     }
-    return [
+    const grouped = [
       ...opened,
       { name: "Open programs", kind: "terminal", list: rank(pick(idle.filter((s) => s.program && !s.program.shell), false)), loading: false },
       { name: "Idle terminals", kind: "terminal", list: rank(pick(idle.filter((s) => !s.program || s.program.shell), false)), loading: false },
@@ -474,10 +484,18 @@ export default class Sessions extends View {
       { name: "Tracked PRs", kind: "pr", list: tracked, loading: false },
       { name: "History", kind: "history", list: past.slice(0, 100), total: past.length, loading: this.scanning > 0 || (words.length > 0 && this.indexing > 0), note: this.scanning > 0 ? "loading…" : "indexing…" },
     ];
+    if (!this.flat) return grouped;
+    // One list: each result keeps its kind, ranked by its match plus its kind's weight, ties by
+    // its found message's bm25, then where the groups have it; with no query, in the groups' order.
+    let pos = 0;
+    const list = grouped.flatMap((g) => g.list.map((s) => ({ ...s, kind: kindOf(g.kind, s), pos: pos++ }))).filter((s) => !(words.length && s.header));
+    const ranked = !words.length ? list : list.map((s) => [score(s) + (WEIGHT[s.kind] ?? 0), s]).sort(([a, x], [b, y]) => b - a || (x.found?.r ?? 0) - (y.found?.r ?? 0) || x.pos - y.pos).map(([, s]) => s);
+    const loading = grouped.find((g) => g.loading);
+    return [{ name: words.length ? "Ranked" : "All", kind: "all", list: ranked, loading: Boolean(loading), note: loading?.note }];
   }
 
   items() {
-    return this.sections().flatMap(({ kind, list }) => list.map((s) => ({ kind: kind === "waiting" ? s.kind : kind, s })));
+    return this.sections().flatMap(({ kind, list }) => list.map((s) => ({ kind: kindOf(kind, s), s })));
   }
 
   go(it, cx, here = false, bringIt = false) {
@@ -578,7 +596,7 @@ export default class Sessions extends View {
       children.push(sectionHead(t, name, loading ? note ?? "loading…" : total > list.length ? `${list.length} of ${total}` : list.length));
       for (const s of list) {
         this.childOf[n] = children.length;
-        children.push(row(kind === "waiting" ? s.kind : kind, s, n++));
+        children.push(row(kindOf(kind, s), s, n++));
       }
     }
     const empty = items.length === 0 && !sections.some((s) => s.loading);
@@ -595,7 +613,7 @@ export default class Sessions extends View {
     }
     const past = selected?.s;
     const resuming = past && [this.goneOf(past) ? this.goneHint(past, "↵", "⇧↵") : `↵ resume${past.machine ? ` on ${past.machine}` : ""}`, past.machine && "⌘↵ bring here"].filter(Boolean).join(" · ");
-    const hint = this.busy ? "" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview", `⌃O ${wide ? "hide" : "show"} pane`].filter(Boolean).join(" · ");
+    const hint = this.busy ? "" : [{ open: "↵ go to", space: "↵ go to", command: "↵ go to", running: "↵ go to", terminal: "↵ go to", history: resuming, pr: "↵ spaces, agents and sessions · ⌃↵ open on GitHub" }[selected?.kind], ["open", "history", "pr"].includes(selected?.kind) && "⌃space preview", "⌃O pane", `⌃G ${this.flat ? "groups" : "one list"}`].filter(Boolean).join(" · ");
     const list = v_flex()
       .id("ss-list")
       .h(height)
@@ -644,6 +662,13 @@ export default class Sessions extends View {
         if (ctrl && e.key === "o") {
           this.previewOn = !this.previewOn;
           this.scroll.scroll_to_item(this.childOf[this.at] ?? 0);
+          cx.stop_propagation();
+          return cx.notify();
+        }
+        if (ctrl && e.key === "g") {
+          this.flat = !this.flat;
+          this.at = 0;
+          this.scroll.scroll_to_item(0);
           cx.stop_propagation();
           return cx.notify();
         }

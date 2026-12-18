@@ -58,8 +58,9 @@ const linkValue = (key) => shared(LINKS)?.[key] ?? LINK_DEFAULTS[key];
 // tab stop, such as a Links field, before on_key_down sees it).
 let bound = false;
 
-// jj-spaces' and jj-agents' PREF_DEFAULTS, and whether the session search's pane starts open.
-const PREFS = { "jj-spaces": { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off", compact: "off", closed: "day" }, "jj-agents": { icon: "shown", description: "title", line: "space", machine: "name" }, "jj-sessions": { preview: "open" } };
+// jj-spaces' and jj-agents' PREF_DEFAULTS, and how the session search starts: its pane open, its
+// results in groups.
+const PREFS = { "jj-spaces": { icon: "shown", branch: "hidden", agents: "list", terminals: "off", tabs: "off", names: "auto", card: "off", compact: "off", closed: "day" }, "jj-agents": { icon: "shown", description: "title", line: "space", machine: "name" }, "jj-sessions": { preview: "open", results: "groups" } };
 const SHOWN = [["shown", "Shown"], ["hidden", "Hidden"]];
 const SIDEBAR_ROWS = [
   { store: "jj-spaces", key: "icon", label: "Icon", options: SHOWN },
@@ -76,6 +77,7 @@ const SIDEBAR_ROWS = [
   { store: "jj-agents", key: "line", label: "Second line", options: [["space", "Space \u00b7 tab"], ["update", "Latest update"], ["off", "Off"]] },
   { store: "jj-spaces", key: "closed", label: "Merged or closed", section: "Tracked PRs", options: [["now", "Gone at once"], ["hour", "1 hour"], ["day", "24 hours"]] },
   { store: "jj-sessions", key: "preview", label: "Preview pane", section: "Session search", options: [["open", "Open"], ["closed", "Closed"]] },
+  { store: "jj-sessions", key: "results", label: "Results", section: "Session search", options: [["groups", "In groups"], ["ranked", "One list"]] },
 ];
 const SECTIONS = { "jj-spaces": "Spaces", "jj-agents": "Agents" };
 const sectionOf = (row) => row && (row.section ?? SECTIONS[row.store]);
@@ -445,7 +447,7 @@ export default class Spacing extends View {
       children.push(row(r, i));
     });
     children.push(div().px(8).pt(10).flex_none().text_size(11.5).text_color(t.dim)
-      .child("The agent's title is Claude's /rename or AI title, or the title another agent sets. The latest update is Claude's summary of its last turn. Right-click an agent to give it a description of its own or hide its description. Under their space, the agents list shows only on the narrow rail. Terminals go under their space after its agents: those running a command or that finished one you haven't focused since, or all of them. Tabs puts them under a header per tab, always or when they're in more than one; click a header to show that tab. Automatic names call a space nobody named after its worktree or branch, and a tab after its panes' programs; a name you give wins. Space cards put each space and what's under it on a card of its own, edged in its folder's color (all of it for the shown space), in place of the folder's line. Compact draws a space's only agent or terminal on the space's own line, in place of its name. An Indented agent has no icon, but under their space its line runs on a level further, so it sits in from the spaces as under a tab's header; in the agents' own list it's as Hidden. A tracked PR that's merged or closed stays under the spaces for a day after it, an hour, or goes at once. The session search (cmd-k) opens with its preview pane beside the list or without it; ⌃O there shows or hides it."));
+      .child("The agent's title is Claude's /rename or AI title, or the title another agent sets. The latest update is Claude's summary of its last turn. Right-click an agent to give it a description of its own or hide its description. Under their space, the agents list shows only on the narrow rail. Terminals go under their space after its agents: those running a command or that finished one you haven't focused since, or all of them. Tabs puts them under a header per tab, always or when they're in more than one; click a header to show that tab. Automatic names call a space nobody named after its worktree or branch, and a tab after its panes' programs; a name you give wins. Space cards put each space and what's under it on a card of its own, edged in its folder's color (all of it for the shown space), in place of the folder's line. Compact draws a space's only agent or terminal on the space's own line, in place of its name. An Indented agent has no icon, but under their space its line runs on a level further, so it sits in from the spaces as under a tab's header; in the agents' own list it's as Hidden. A tracked PR that's merged or closed stays under the spaces for a day after it, an hour, or goes at once. The session search (cmd-k) opens with its preview pane beside the list or without it; ⌃O there shows or hides it. Its results start in groups (agents by what they need, spaces, history…) or in one list ranked against each other, where an agent counts a little more than a match as good of another kind; ⌃G there switches."));
     return {
       children,
       rowAt,

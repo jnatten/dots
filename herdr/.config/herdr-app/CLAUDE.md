@@ -70,8 +70,12 @@ and fields' matches by that message's kind, then its bm25. The overlay has no fr
 (`mod.json`'s `frame: "none"`, as wide as the widest card): it draws its own card, 640 px, or 1180 with
 the preview pane (⌃O) beside the list: the selected session's found message between the prompt that
 led to it and Claude's reply after it (`search.mjs context`), or with nothing found its opening and
-latest prompt and reply. Whether the pane starts open is `jj-sessions`' `preview` in `jj-settings.json`
-(the spacing dialog's Sidebar tab, "Session search").
+latest prompt and reply. ⌃G puts every result in one list ranked against each other (`flat`): by the
+same match score, plus its kind's `WEIGHT` (an agent's 0.5, so it wins a match as good as another
+kind's but not a better one: a space's whole name beats an agent's title starting with it), ties by
+bm25 and then the groups' order; a Waiting space listed only for its sessions drops out. Whether the
+pane starts open and the results in groups are `jj-sessions`' `preview` and `results` in
+`jj-settings.json` (the spacing dialog's Sidebar tab, "Session search").
 
 The board (ctrl-a t, `mods/jj-spaces/board.js`, a jj-spaces overlay) shows every open PR in
 its repos and those involving you, their open issues, and a tab per Trello board, each item
