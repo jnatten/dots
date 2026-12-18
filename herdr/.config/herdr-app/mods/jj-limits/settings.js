@@ -10,6 +10,9 @@
 //   doesn't have yet is taken from the window that looks first, and an emptied one is
 //   kept, so a window coming back can't bring old values with it.
 // Without a file (dots not stowed there yet, no second window yet) it isn't synced.
+// Each value is written with its keys sorted and compared regardless of their order: Herdr keeps
+// the order a value already had, so two machines with the same settings would otherwise keep
+// rewriting the file in their own orders.
 
 import { appHome, readTextFile, writeTextFile, shared, setShared } from "herdr";
 
@@ -19,7 +22,8 @@ const FILES = [
 ];
 
 const empty = (v) => v == null || (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0);
-const same = (a, b) => (empty(a) && empty(b)) || JSON.stringify(a) === JSON.stringify(b);
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+const same = (a, b) => (empty(a) && empty(b)) || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
 export function syncSettings(cx) {
   for (const f of FILES) syncFile(cx, f);
@@ -28,7 +32,7 @@ export function syncSettings(cx) {
 function syncFile(cx, { name, keys, fill, keepEmpty }) {
   const file = `${appHome()}/${name}`;
   const kept = (v) => (keepEmpty ? v != null : !empty(v));
-  const textOf = () => JSON.stringify(Object.fromEntries(keys.filter((k) => kept(shared(k))).map((k) => [k, shared(k)])), null, 2) + "\n";
+  const textOf = () => JSON.stringify(Object.fromEntries(keys.filter((k) => kept(shared(k))).map((k) => [k, sorted(shared(k))])), null, 2) + "\n";
   let disk = null; // the file's text as last read or written
   let busy = false;
   const tick = async () => {
