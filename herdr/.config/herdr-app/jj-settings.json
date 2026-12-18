@@ -20,11 +20,14 @@
   },
   "jj-spaces": {
     "agents": "tree",
-    "icon": "hidden",
-    "terminals": "commands",
-    "card": "on",
     "compact": "on",
-    "closed": "now"
+    "icon": "hidden",
+    "card": "on",
+    "closed": "now",
+    "terminals": "commands"
+  },
+  "jj-sessions": {
+    "results": "ranked"
   },
   "jj-board": {
     "repos": [
