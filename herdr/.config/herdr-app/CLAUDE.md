@@ -75,7 +75,12 @@ same match score, plus its kind's `WEIGHT` (an agent's 0.5, so it wins a match a
 kind's but not a better one: a space's whole name beats an agent's title starting with it), ties by
 bm25 and then the groups' order; a Waiting space listed only for its sessions drops out. Whether the
 pane starts open and the results in groups are `jj-sessions`' `preview` and `results` in
-`jj-settings.json` (the spacing dialog's Sidebar tab, "Session search").
+`jj-settings.json` (the spacing dialog's Sidebar tab, "Session search"). So the list doesn't jump
+about while it loads, the search opens with what the last opening had (`memory` in main.js: the
+running sessions, each machine's history and gone folders, the pane's contexts) and replaces each as
+its fresh answer comes. A running agent the last opening didn't know comes from its terminal's
+`claude.session` and `claude.cwd` labels (jj-limits', this Mac's only), else holds its place with its
+pane's folder until `live()` knows its session (`known()`).
 
 The board (ctrl-a t, `mods/jj-spaces/board.js`, a jj-spaces overlay) shows every open PR in
 its repos and those involving you, their open issues, and a tab per Trello board, each item

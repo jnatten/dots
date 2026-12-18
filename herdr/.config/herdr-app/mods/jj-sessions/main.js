@@ -22,7 +22,10 @@
 // (previewPane); jj-sessions' `preview` pref (the spacing dialog's Sidebar tab) says whether it
 // starts open. ⌃G puts every result in one list ranked against each other, an agent weighed up a
 // little (WEIGHT), and back in groups; its `results` pref says which it starts with. The overlay
-// has no frame of Herdr's: it draws its own card, wider with the pane.
+// has no frame of Herdr's: it draws its own card, wider with the pane. It opens with what the last
+// opening had (memory: the running sessions, each machine's history and gone folders, the pane's
+// contexts), the running ones from their terminals' labels where that knew nothing, and replaces
+// each as its fresh answer comes, so the list doesn't jump about while it loads.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle, TextView } from "gpui-base";
@@ -123,6 +126,30 @@ function described(s) {
   const desc = term?.labels?.["jj.description"]?.trim() || null;
   const update = (term?.report?.msg ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim() || null;
   return { ...s, desc, own, update, title: desc || own || s.raw, status: a?.status ?? s.status };
+}
+
+// What the last search had, for the next to show at once while it asks again: the running
+// sessions by terminal address, each machine's history ("" this one) and folders found gone
+// ("<machine>\0<folder>"), and the pane's contexts by key, the last CONTEXTS of them.
+const memory = { open: null, history: {}, gone: {}, contexts: new Map() };
+const CONTEXTS = 200;
+
+// The Claude sessions running on every machine as far as is known without asking: the last
+// search's entry for an agent still running the same session, else its terminal's claude.session
+// and claude.cwd labels (jj-limits', this Mac's terminals only), else a stand-in holding its place
+// with its pane's folder and an id of "?<address>" until live() knows it; undefined with no agents
+// and nothing known yet.
+function known() {
+  const ps = panes();
+  const found = agents().filter(claude).map((a) => {
+    const labels = terminals().find((t) => t.address === a.address)?.labels ?? {};
+    const was = memory.open?.get(a.address);
+    const id = labels["claude.session"] ?? was?.id ?? `?${a.address}`;
+    const cwd = labels["claude.cwd"] ?? ps.find((p) => p.pane === a.pane)?.cwd ?? "";
+    const base = was?.id === id ? was : { id, cwd, raw: a.title || "Claude", at: Math.floor((a.since ?? 0) / 1000) };
+    return described({ ...base, address: a.address, pane: a.pane, tab: a.tab, space: a.space, machine: machineOf(a.address), status: a.status });
+  });
+  return found.length || memory.open ? found : undefined;
 }
 
 // The Claude sessions running on every machine: ~/.claude/sessions/<pid>.json there describes
@@ -241,9 +268,8 @@ export default class Sessions extends View {
   initSearch(cx) {
     this.text = "";
     this.at = 0;
-    this.open = undefined;
-    this.history = undefined;
-    this.gone = {};
+    this.open = known();
+    this.gone = memory.gone;
     this.childOf = [];
     this.scroll = ScrollHandle.new();
     this.paneScroll = ScrollHandle.new();
@@ -255,7 +281,8 @@ export default class Sessions extends View {
     this.asked = "";
     this.indexing = 0;
     this.searchErrors = {};
-    this.contexts = {};
+    // The pane's contexts read since this search opened (memory.contexts has older ones too).
+    this.freshCtx = new Set();
     this.input = InputState.new({ placeholder: "Search sessions…" });
     this.input.on("change", (_e, cx) => {
       this.text = this.input.value();
@@ -279,21 +306,29 @@ export default class Sessions extends View {
       this.previewed = shared("preview.closed");
       this.input.focus();
     });
+    // An agent live() couldn't ask keeps what was known of it.
     cx.spawn(async (cx) => {
-      this.open = await live();
+      const fresh = await live();
+      const got = new Set(fresh.map((s) => s.address));
+      this.open = [...fresh, ...(known() ?? []).filter((s) => !got.has(s.address))];
+      memory.open = new Map(this.open.map((s) => [s.address, s]));
       cx.notify();
     });
     const where = [null, ...machines().filter((m) => m.name && m.layout !== "unavailable").map((m) => m.name)];
-    this.history = [];
+    this.historyBy = Object.fromEntries(where.map((on) => [on ?? "", memory.history[on ?? ""]]).filter(([, list]) => list));
     this.scanning = where.length;
     for (const on of where) {
       cx.spawn(async (cx) => {
-        const found = await history(on).catch(() => []);
-        this.history = [...this.history, ...found];
+        const found = await history(on).catch(() => null);
+        if (found) this.historyBy[on ?? ""] = memory.history[on ?? ""] = found;
         this.scanning--;
         cx.notify();
-        const gone = await missing([...new Set(found.map((s) => s.cwd).filter(Boolean))], on).catch(() => new Set());
-        for (const c of gone) this.gone[`${on ?? ""}\0${c}`] = true;
+        if (!found) return;
+        const gone = await missing([...new Set(found.map((s) => s.cwd).filter(Boolean))], on).catch(() => null);
+        if (!gone) return;
+        const prefix = `${on ?? ""}\0`;
+        for (const key of Object.keys(this.gone)) if (key.startsWith(prefix)) delete this.gone[key];
+        for (const c of gone) this.gone[`${prefix}${c}`] = true;
         cx.notify();
       });
     }
@@ -320,7 +355,7 @@ export default class Sessions extends View {
         if (text !== seen) seen = text;
         else if (text && text !== this.asked) this.ask(text, cx, this.where);
         const want = this.ctxWant;
-        if (want && !this.contexts[want.key] && this.ctxBusy !== want.key) this.loadContext(want, cx);
+        if (want && !this.freshCtx.has(want.key) && this.ctxBusy !== want.key) this.loadContext(want, cx);
       }
     });
   }
@@ -355,19 +390,27 @@ export default class Sessions extends View {
     return best;
   }
 
+  // Reads the pane's context for want; one shown from an earlier opening is kept on a failure, and
+  // isn't scrolled again.
   loadContext(want, cx) {
     this.ctxBusy = want.key;
+    const stale = memory.contexts.get(want.key);
     cx.spawn(async (cx) => {
+      let ctx;
       try {
-        this.contexts[want.key] = await searchOn(want.on, ["context", want.id, String(want.seq), want.text]);
+        ctx = await searchOn(want.on, ["context", want.id, String(want.seq), want.text]);
       } catch (e) {
-        this.contexts[want.key] = { rows: [], error: e.message };
+        ctx = stale ?? { rows: [], error: e.message };
       }
+      memory.contexts.delete(want.key);
+      memory.contexts.set(want.key, ctx);
+      for (const key of memory.contexts.keys()) {
+        if (memory.contexts.size <= CONTEXTS) break;
+        memory.contexts.delete(key);
+      }
+      this.freshCtx.add(want.key);
       if (this.ctxBusy === want.key) this.ctxBusy = null;
-      if (this.ctxWant?.key === want.key) {
-        const i = this.contexts[want.key].rows.findIndex((r) => r.seq === want.seq);
-        this.paneScroll.scroll_to_item(Math.max(0, i));
-      }
+      if (this.ctxWant?.key === want.key && !stale) this.paneScroll.scroll_to_item(Math.max(0, ctx.rows.findIndex((r) => r.seq === want.seq)));
       cx.notify();
     });
   }
@@ -421,7 +464,7 @@ export default class Sessions extends View {
     }));
     // A session on more than one machine (moved) is the one there most recently updated.
     const newest = new Map();
-    for (const s of this.history) if (!(newest.get(s.id)?.at >= s.at)) newest.set(s.id, s);
+    for (const s of Object.values(this.historyBy).flat()) if (!(newest.get(s.id)?.at >= s.at)) newest.set(s.id, s);
     const skip = new Set((this.open ?? []).map((s) => s.id));
     const past = rank(pick([...newest.values()].filter((s) => !skip.has(s.id))));
     // Spaces in Waiting (jj-spaces' shared("spaces.waiting")) and their open sessions
@@ -475,6 +518,8 @@ export default class Sessions extends View {
       opened.splice(2, 0, finished);
       opened.splice(4, 0, busy);
     }
+    // History says it's loading only while no machine's list is known yet, not even an old one.
+    const firstScan = this.scanning > 0 && !Object.keys(this.historyBy).length;
     const grouped = [
       ...opened,
       { name: "Open programs", kind: "terminal", list: rank(pick(idle.filter((s) => s.program && !s.program.shell), false)), loading: false },
@@ -482,7 +527,7 @@ export default class Sessions extends View {
       { name: "Spaces", kind: "space", list: rank(pick(all.filter((w) => !parked.has(w.id)), false)), loading: false },
       { name: "Waiting", kind: "waiting", list: waiting, loading: false },
       { name: "Tracked PRs", kind: "pr", list: tracked, loading: false },
-      { name: "History", kind: "history", list: past.slice(0, 100), total: past.length, loading: this.scanning > 0 || (words.length > 0 && this.indexing > 0), note: this.scanning > 0 ? "loading…" : "indexing…" },
+      { name: "History", kind: "history", list: past.slice(0, 100), total: past.length, loading: firstScan || (words.length > 0 && this.indexing > 0), note: firstScan ? "loading…" : "indexing…" },
     ];
     if (!this.flat) return grouped;
     // One list: each result keeps its kind, ranked by its match plus its kind's weight, ties by
@@ -608,7 +653,7 @@ export default class Sessions extends View {
     // A newly picked result's pane starts at its found message (loadContext does that once read).
     if (this.ctxWant?.key !== this.paneKey) {
       this.paneKey = this.ctxWant?.key;
-      const rows = this.contexts[this.paneKey]?.rows ?? [];
+      const rows = memory.contexts.get(this.paneKey)?.rows ?? [];
       this.paneScroll.scroll_to_item(Math.max(0, rows.findIndex((r) => r.seq === this.ctxWant.seq)));
     }
     const past = selected?.s;
@@ -703,7 +748,7 @@ export default class Sessions extends View {
     if (selected.kind === "pr") return pane.child(head(s.title, [s.ref, GH[s.it.state]?.label, s.it.repo])).child(div().p(14).text_color(t.dim).child("↵ lists its spaces, agents and sessions; ⌃space previews it."));
     if (selected.kind !== "open" && selected.kind !== "history") return pane.child(head(s.title, [s.where, where, s.program?.name, s.meta]));
     const want = this.ctxWant;
-    const ctx = want && this.contexts[want.key];
+    const ctx = want && memory.contexts.get(want.key);
     const fd = s.found;
     const line = [where, selected.kind === "open" ? s.status : s.at ? `${ago(s.at)} ago` : null, fd && fd.n > 1 ? `${fd.n} messages match` : fd ? "1 message matches" : null];
     const mark = markColor(t);
