@@ -101,7 +101,11 @@ curl (a mod's fetch has no bytes) into `jj-cache/preview` in Herdr's home, GitHu
 signed URLs in `bodyHTML`, Trello's with its key and token.
 
 The exposé (cmd-e, `jj-spaces.expose`, or the grid button beside the sidebar's filter; again closes it,
-`shared("expose.open")`) lays every space the sidebar lists out as a card: `mods/jj-spaces/expose.js`, a
+`shared("expose.open")`) lays every space the sidebar lists out as a card; cmd-shift-e
+(`jj-spaces.expose-folder`, or shift-click) only those in the shown space's folder (or Waiting, or Other),
+and either key over an open one of the other scope switches it in place (`shared("expose.scope")`). What's
+open is `expose.open` only while that overlay is in expose.js' `live` set (`exposeOpen`): the value alone can
+outlive its overlay, since `shared` is kept on disk and a closing copy's timers run on for a moment: `mods/jj-spaces/expose.js`, a
 jj-spaces overlay `{ expose: true }` drawing its own card (`frame: "none"`). The spaces and their order are
 the sidebar's (`shared("spaces.listed")`, which follows the machine filter and has folded folders' and
 Waiting's spaces too, with `spaces.folder`, `space-folders` and `spaces.waiting`), each card edged in its

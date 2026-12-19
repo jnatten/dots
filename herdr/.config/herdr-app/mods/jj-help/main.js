@@ -38,6 +38,7 @@ const DESCRIBE = {
 
   "space.new": [SPACES, "New space"],
   "jj-spaces.expose": [SPACES, "Exposé: every space as a card, with its agents' latest replies and its links"],
+  "jj-spaces.expose-folder": [SPACES, "Exposé of the shown space's folder: its spaces as cards"],
   "jj-spaces.fold-all": [SPACES, "Fold every space, tab and agent in the sidebar"],
   "jj-spaces.unfold-all": [SPACES, "Unfold everything in the sidebar, folders too"],
   "space.rename": [SPACES, "Rename the space"],

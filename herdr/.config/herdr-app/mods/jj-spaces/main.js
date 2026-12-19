@@ -20,7 +20,8 @@
 // ctrl-a T opens and closes the tasks list (jj-sessions' tasks.js) from here, and ctrl-a d
 // an agent's Description dialog (jj-agents').
 // The grid button beside the filter (and cmd-e) opens and closes the exposé (expose.js): every
-// space as a card with its agents' and links' previews.
+// space as a card with its agents' and links' previews; shift-click (and cmd-shift-e) those in the
+// shown space's folder.
 // The filter button beside + picks the machines whose spaces show (the shown space always
 // does) and whether folders without spaces do (jj-menu's filter tab), in every window on this
 // Mac (shared("spaces.hidden-machines") and shared("spaces.show-empty"), in jj-state.json); a
@@ -42,7 +43,7 @@ import { MARK, applyChange, empty, folderOf, foldersOf, live, matchOf, merge, ne
 import { folderInit, folderRender } from "./folder-dialog.js";
 import { boardInit, boardRender, showPrs } from "./board.js";
 import { previewInit, previewRender } from "./preview.js";
-import { exposeInit, exposeRender } from "./expose.js";
+import { exposeClose, exposeInit, exposeOpen, exposeRender } from "./expose.js";
 import { discoverRepos } from "./board-data.js";
 import { inlineRow, publishOrder, spaceRows, treeContext } from "./agent-tree.js";
 import { describeDialog, soft } from "./agent-parts.js";
@@ -155,11 +156,13 @@ function openBoard() {
   openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.92, height: 0.88, props: { board: true } });
 }
 
-// The exposé (expose.js), or closes the open one.
-function openExpose() {
-  const open = shared("expose.open");
-  if (open) closeOverlay(open);
-  else openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.96, height: 0.94, props: { expose: true } });
+// The exposé (expose.js) of every space ("all") or the shown space's folder's ("folder"); the open
+// one closes, or takes the other scope.
+function openExpose(scope = "all") {
+  const open = exposeOpen();
+  if (open && (shared("expose.scope") ?? "all") === scope) closeOverlay(open);
+  else if (open) setShared("expose.scope", scope);
+  else openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.96, height: 0.94, props: { expose: true, scope } });
 }
 
 // The link dialog for a space, or for one of its agents.
@@ -232,7 +235,8 @@ export default class Spaces extends View {
     // one still open through a reload says so again (board.js).
     setShared("board.open", null);
     setShared("tasks.open", null);
-    setShared("expose.open", null);
+    // One that's gone (from before a restart, or a copy that closed oddly), not one open through a reload.
+    if (!exposeOpen()) setShared("expose.open", null);
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -247,6 +251,7 @@ export default class Spaces extends View {
           else openBoard();
         }
         if (command === "expose") openExpose();
+        if (command === "expose-folder") openExpose("folder");
         // ctrl-a d: here, not in jj-agents, whose block the tree hides (a hidden copy gets no commands).
         // A review in a space of its own (jj-sessions' review dialog), by default in the shown space's repo.
         if (command === "review") {
@@ -313,7 +318,7 @@ export default class Spaces extends View {
 
   close() {
     if (props()?.board && shared("board.open") === props().overlay) setShared("board.open", null);
-    if (props()?.expose && shared("expose.open") === props().overlay) setShared("expose.open", null);
+    if (props()?.expose) exposeClose(this);
     // The board or tasks list under it takes the keyboard back.
     if (props()?.preview) setShared("preview.closed", Date.now());
   }
@@ -1593,14 +1598,14 @@ export default class Spaces extends View {
         : div().absolute().right(2).child(commandMark(`cmd-${w.id}`, cmd, t, 12))));
   }
 
-  // The exposé (expose.js): every space as a card. Lit while it's open.
+  // The exposé (expose.js): every space as a card, shift-click the folder's. Lit while it's open.
   exposeButton(t) {
-    const open = Boolean(shared("expose.open"));
+    const open = Boolean(exposeOpen());
     return div().id("space-expose").size(26).flex_none().flex().items_center().justify_center().rounded(6)
       .when(open, (el) => el.bg(t.hover).text_color(t.foreground))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Exposé: every space as a card · \u2318E")
-      .on_click(() => openExpose())
+      .tooltip("Exposé: every space as a card · \u2318E\nShift-click: this folder's · \u21e7\u2318E")
+      .on_click((e) => openExpose(e.modifiers?.shift ? "folder" : "all"))
       .child(svg("mods/jj-spaces/layout-grid.svg").size(14));
   }
 

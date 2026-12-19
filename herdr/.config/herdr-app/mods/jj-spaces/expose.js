@@ -5,7 +5,9 @@
 // reply, from latest.mjs) and per link (what the Quick Look has of it, preview-data.js: its status,
 // facts, labels, the description's start and first image). A click on a card shows its space, on an
 // agent focuses it, on a link opens it; hjkl moves between cards as they lie, ↵ shows one, 1–9 focus its agents,
-// space previews its first link. A jj-spaces overlay with props { expose: true }.
+// space previews its first link. Its scope "folder" (cmd-shift-e) has only the spaces in the shown
+// space's folder (or Waiting, or Other). A jj-spaces overlay with props { expose: true, scope? }; the
+// sidebar switches an open one's scope through shared("expose.scope").
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -39,6 +41,21 @@ const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"], YELLOW = ["#
 // the agents.changed stamp each was asked at, each machine's node, downloaded images by link, and
 // each card's height at scale 1 as it was last measured, by space.
 const memory = { latest: {}, stamp: {}, node: {}, images: {}, heights: {} };
+
+// The exposés open now, by overlay id. shared("expose.open") alone can name one that's gone: it's kept
+// on disk, and a closing copy's timers run on for a moment. The sidebar and the overlay are copies of
+// this module, so they share this; after a reload both start over, the overlay adding itself again.
+const live = new Set();
+export const exposeOpen = () => {
+  const id = shared("expose.open");
+  return id && live.has(id) ? id : null;
+};
+export function exposeClose(view) {
+  const me = props()?.overlay;
+  view.closed = true;
+  live.delete(me);
+  if (shared("expose.open") === me) setShared("expose.open", null);
+}
 
 const claude = (a) => a.app === "claude-code" || a.program?.key === "claude";
 const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
@@ -84,13 +101,15 @@ export function exposeInit(view, cx) {
   view.trelloOff = false;
   view.latestAt = 0;
   view.over = null;
-  // It's the open exposé, for cmd-e to close (in shared(): copies of another build of this mod
-  // don't share its module). A Quick Look opened over it gives the keyboard back when it closes.
+  // It's the open exposé, for cmd-e to close and the sidebar's button. A Quick Look opened over it
+  // gives the keyboard back when it closes.
   const me = props()?.overlay ?? null;
+  live.add(me);
   setShared("expose.open", me);
+  setShared("expose.scope", props()?.scope ?? "all");
   const opened = Date.now();
   cx.timer.every(50, (cx) => {
-    if (shared("expose.open") !== me) setShared("expose.open", me);
+    if (view.closed) return;
     // Shown once every card's measured, or after a moment anyway.
     if (!view.entered && Date.now() - opened > 400) {
       view.entered = true;
@@ -144,10 +163,10 @@ function imageDue(data, cx) {
 }
 
 // Every Claude agent's last prompt and reply on opening, then every LATEST those working or whose
-// state changed, a latest.mjs run per machine. A terminal without the claude.session label is asked
-// by its foreground process (pid:).
+// state changed while the window is visible, a latest.mjs run per machine, each drawn as it answers.
+// A terminal without the claude.session label is asked by its foreground process (pid:).
 function latestDue(view, cx) {
-  if (view.asking || Date.now() < view.latestAt || window()?.visible === false) return;
+  if (view.asking || Date.now() < view.latestAt || (view.latestAt && window()?.visible === false)) return;
   const first = !view.latestAt;
   view.latestAt = Date.now() + LATEST;
   const changed = shared("agents.changed") ?? {};
@@ -157,19 +176,22 @@ function latestDue(view, cx) {
   cx.spawn(async (cx) => {
     const by = new Map();
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    for (const a of due) {
+    const entries = await Promise.all(due.map(async (a) => {
       memory.stamp[a.address] = changed[a.address]?.at ?? 0;
-      let entry = labels.get(a.address)?.["claude.session"];
-      if (!entry) {
-        try {
-          const pid = JSON.parse((await hc(["get", a.address, "--json"])).stdout).foreground?.pid;
-          if (pid) entry = `pid:${pid}`;
-        } catch {}
+      const id = labels.get(a.address)?.["claude.session"];
+      if (id) return id;
+      try {
+        const pid = JSON.parse((await hc(["get", a.address, "--json"])).stdout).foreground?.pid;
+        return pid ? `pid:${pid}` : null;
+      } catch {
+        return null;
       }
-      if (!entry) continue;
+    }));
+    due.forEach((a, i) => {
+      if (!entries[i]) return;
       const on = machineOf(a.address);
-      (by.get(on) ?? by.set(on, []).get(on)).push([entry, a.address]);
-    }
+      (by.get(on) ?? by.set(on, []).get(on)).push([entries[i], a.address]);
+    });
     const script = by.size ? await readTextFile(`${appHome()}/mods/jj-spaces/latest.mjs`).catch(() => null) : null;
     if (script) {
       await Promise.all([...by].map(async ([on, list]) => {
@@ -178,6 +200,7 @@ function latestDue(view, cx) {
           const r = await exec(memory.node[on ?? ""], ["--input-type=module", "-e", script, ...new Set(list.map(([e]) => e))], { on, timeout: 30000 });
           const found = r.code === 0 ? JSON.parse(r.stdout || "{}") : {};
           for (const [entry, address] of list) if (found[entry]) memory.latest[address] = found[entry];
+          cx.notify();
         } catch {
           for (const [, address] of list) delete memory.stamp[address];
         }
@@ -529,7 +552,14 @@ export function exposeRender(view) {
   const t = theme();
   const dark = Boolean(settings()?.dark);
   const ctx = treeContext();
-  const entries = entriesOf();
+  // The folder scope's: the shown space's folder's spaces (Waiting's, Other's).
+  const keyOf = (e) => (e.waiting ? "waiting" : e.folder?.id ?? "other");
+  const all = entriesOf();
+  const here = all.find((e) => e.s.active);
+  const scoped = (shared("expose.scope") ?? props()?.scope) === "folder" && here;
+  const entries = scoped ? all.filter((e) => keyOf(e) === keyOf(here)) : all;
+  const place = scoped ? (here.waiting ? "Waiting" : here.folder?.name ?? "Other") : null;
+  const tint = here?.folder?.color ? (MARK[here.folder.color] ?? t[here.folder.color]) : t.dim;
   const items = shared("github")?.items ?? {};
   const spaceLinks = shared("github")?.shown?.links ?? {};
   if (!entries.some((e) => e.s.id === view.sel)) view.sel = entries.find((e) => e.s.active)?.s.id ?? entries[0]?.s.id ?? null;
@@ -565,6 +595,9 @@ export function exposeRender(view) {
     .child(h_flex().h(46).flex_none().px(PAD).gap(10).items_center().border_b_1().border_color(t.border)
       .child(svg("mods/jj-spaces/layout-grid.svg").size(14).text_color(t.muted))
       .child(div().font_semibold().text_color(t.foreground).child("Exposé"))
+      .when(Boolean(place), (el) => el.child(h_flex().gap(5).items_center().text_color(tint)
+        .child(svg(CHROME(here.waiting ? "clock" : "folder")).size(13))
+        .child(div().font_medium().child(place))))
       .child(div().text_size(12).text_color(blocked ? t.blocked : t.dim).child(summary)))
     .child(v_flex()
       .id("xp-area")

@@ -88,6 +88,7 @@ function entries() {
 
     { group: SPACES, title: "New space", action: "space.new", icon: chrome("plus") },
     { group: SPACES, title: "Exposé", action: "jj-spaces.expose", icon: "mods/jj-spaces/layout-grid.svg", detail: "Every space as a card, with its agents' latest replies and its links", words: "overview grid cards mission control expose" },
+    { group: SPACES, title: "Exposé: this folder", action: "jj-spaces.expose-folder", icon: "mods/jj-spaces/layout-grid.svg", when: space, detail: "The shown space's folder's spaces as cards", words: "overview grid cards mission control expose folder" },
     ...(connected.length ? [{ group: SPACES, title: "New space on this computer", action: { command: "space.new", args: { machine: "" } }, icon: chrome("plus") }] : []),
     ...connected.map((m) => ({ group: SPACES, title: `New space on ${m}`, action: { command: "space.new", args: { machine: m } }, icon: chrome("server") })),
     { group: SPACES, id: "new-folder", title: "New folder…", open: newFolder, icon: chrome("folder-plus"), detail: "A folder of spaces in the sidebar", words: "sidebar group" },
