@@ -19,6 +19,8 @@
 // spacing dialog's Board tab; and links the sessions the board starts to their item.
 // ctrl-a T opens and closes the tasks list (jj-sessions' tasks.js) from here, and ctrl-a d
 // an agent's Description dialog (jj-agents').
+// The grid button beside the filter (and cmd-e) opens and closes the exposé (expose.js): every
+// space as a card with its agents' and links' previews.
 // The filter button beside + picks the machines whose spaces show (the shown space always
 // does) and whether folders without spaces do (jj-menu's filter tab), in every window on this
 // Mac (shared("spaces.hidden-machines") and shared("spaces.show-empty"), in jj-state.json); a
@@ -40,6 +42,7 @@ import { MARK, applyChange, empty, folderOf, foldersOf, live, matchOf, merge, ne
 import { folderInit, folderRender } from "./folder-dialog.js";
 import { boardInit, boardRender, showPrs } from "./board.js";
 import { previewInit, previewRender } from "./preview.js";
+import { exposeInit, exposeRender } from "./expose.js";
 import { discoverRepos } from "./board-data.js";
 import { inlineRow, publishOrder, spaceRows, treeContext } from "./agent-tree.js";
 import { describeDialog, soft } from "./agent-parts.js";
@@ -152,6 +155,13 @@ function openBoard() {
   openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.92, height: 0.88, props: { board: true } });
 }
 
+// The exposé (expose.js), or closes the open one.
+function openExpose() {
+  const open = shared("expose.open");
+  if (open) closeOverlay(open);
+  else openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.96, height: 0.94, props: { expose: true } });
+}
+
 // The link dialog for a space, or for one of its agents.
 function openLinks(id, agent) {
   if (id) openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: id, ...(agent && { agent }) } });
@@ -163,6 +173,7 @@ export default class Spaces extends View {
     if (props()?.folder) return folderInit(this, cx);
     if (props()?.board) return boardInit(this, cx);
     if (props()?.preview) return previewInit(this, cx);
+    if (props()?.expose) return exposeInit(this, cx);
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, workspace (a jj one's folder), linked, gh: "owner/repo" }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -221,6 +232,7 @@ export default class Spaces extends View {
     // one still open through a reload says so again (board.js).
     setShared("board.open", null);
     setShared("tasks.open", null);
+    setShared("expose.open", null);
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -234,6 +246,7 @@ export default class Spaces extends View {
           if (open) closeOverlay(open);
           else openBoard();
         }
+        if (command === "expose") openExpose();
         // ctrl-a d: here, not in jj-agents, whose block the tree hides (a hidden copy gets no commands).
         // A review in a space of its own (jj-sessions' review dialog), by default in the shown space's repo.
         if (command === "review") {
@@ -300,6 +313,7 @@ export default class Spaces extends View {
 
   close() {
     if (props()?.board && shared("board.open") === props().overlay) setShared("board.open", null);
+    if (props()?.expose && shared("expose.open") === props().overlay) setShared("expose.open", null);
     // The board or tasks list under it takes the keyboard back.
     if (props()?.preview) setShared("preview.closed", Date.now());
   }
@@ -974,7 +988,8 @@ export default class Spaces extends View {
     }
     this.cards = new Set([...this.links.values(), ...Object.values(shownAgents)].flat().filter(isCard));
     const unread = Object.fromEntries(Object.entries(this.unread).filter(([k, u]) => !(this.dismissed[k] >= u.at)));
-    const gh = { items: this.items, agents: this.agentLinks, branches, shown: { agents: shownAgents, direct: unexpanded, spaces: spaceDirect }, trello: this.trello, unread };
+    const spaceLinks = Object.fromEntries([...this.links].filter(([, urls]) => urls.length));
+    const gh = { items: this.items, agents: this.agentLinks, branches, shown: { agents: shownAgents, direct: unexpanded, spaces: spaceDirect, links: spaceLinks }, trello: this.trello, unread };
     const text = JSON.stringify(gh);
     if (text !== this.published) {
       this.published = text;
@@ -1578,6 +1593,17 @@ export default class Spaces extends View {
         : div().absolute().right(2).child(commandMark(`cmd-${w.id}`, cmd, t, 12))));
   }
 
+  // The exposé (expose.js): every space as a card. Lit while it's open.
+  exposeButton(t) {
+    const open = Boolean(shared("expose.open"));
+    return div().id("space-expose").size(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .when(open, (el) => el.bg(t.hover).text_color(t.foreground))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Exposé: every space as a card · \u2318E")
+      .on_click(() => openExpose())
+      .child(svg("mods/jj-spaces/layout-grid.svg").size(14));
+  }
+
   // The filter menu: which machines' spaces show, and the empty folders. Marked while a
   // machine's spaces are hidden.
   filterButton(t) {
@@ -1597,6 +1623,7 @@ export default class Spaces extends View {
     if (props()?.folder) return folderRender(this);
     if (props()?.board) return boardRender(this);
     if (props()?.preview) return previewRender(this);
+    if (props()?.expose) return exposeRender(this);
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -1620,7 +1647,7 @@ export default class Spaces extends View {
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
         .child(h_flex().gap(2).items_center()
-          .when(!collapsed, el => el.child(this.filterButton(t)))
+          .when(!collapsed, el => el.child(this.exposeButton(t)).child(this.filterButton(t)))
           .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
             .tooltip("New space · right-click: on another machine, or a folder")
             .on_click(() => run("space.new"))

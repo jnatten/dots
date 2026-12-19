@@ -6,7 +6,7 @@
 
 import { appHome, exec } from "herdr";
 import * as fs from "fs/promises";
-import { graphql, stateOf, cardsIn, figmaIn, writing } from "./github.js";
+import { graphql, stateOf, cardsIn, figmaIn, isCard, writing } from "./github.js";
 import { ask, authHeader, figmaOf } from "./trello.js";
 
 const ACTOR = "author { login }";
@@ -125,6 +125,24 @@ export async function fetchCard(url, cfg) {
     blocks,
     links: [...new Set([...(c.desc?.match(GITHUB) ?? []), ...figmaOf(c)])],
   };
+}
+
+// What was fetched, by URL, for the Quick Look (preview.js) and the exposé (expose.js): { data, at }
+// (copies of this build share it). One question at a time per URL.
+const previews = {};
+const asking = {};
+export const previewOf = (url) => previews[url]?.data ?? null;
+export const previewAt = (url) => previews[url]?.at ?? 0;
+export function loadPreview(url, cfg) {
+  return (asking[url] ??= (async () => {
+    try {
+      const data = isCard(url) ? await fetchCard(url, cfg) : await fetchGithub(url);
+      previews[url] = { data, at: Date.now() };
+      return data;
+    } finally {
+      delete asking[url];
+    }
+  })());
 }
 
 const hash = (s) => {

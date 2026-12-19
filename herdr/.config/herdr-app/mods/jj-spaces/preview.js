@@ -10,19 +10,16 @@ import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
 import { props, closeOverlay, theme, settings, shared } from "herdr";
 import { GH, isCard, isFigma, markRead, openUrl, unknown } from "./github.js";
 import { OpError, linkSettings } from "./trello.js";
-import { fetchCard, fetchGithub, cacheImage } from "./preview-data.js";
+import { cacheImage, loadPreview, previewOf } from "./preview-data.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"], YELLOW = ["#9a6700", "#d29922"], GRAY = ["#59636e", "#9198a1"], PURPLE = ["#8250df", "#a371f7"];
-const CHECK = { failure: ["x", RED, "failing"], pending: [null, YELLOW, "running"], success: ["check", GREEN, "passed"], skipped: ["minus", GRAY, "skipped"] };
+export const CHECK = { failure: ["x", RED, "failing"], pending: [null, YELLOW, "running"], success: ["check", GREEN, "passed"], skipped: ["minus", GRAY, "skipped"] };
 const REVIEW = { APPROVED: [GREEN, "approved"], CHANGES_REQUESTED: [RED, "requested changes"], COMMENTED: [GRAY, "reviewed"], DISMISSED: [GRAY, "dismissed"], PENDING: [YELLOW, "pending review"] };
-const DECISION = { APPROVED: [GREEN, "Approved"], CHANGES_REQUESTED: [RED, "Changes requested"], REVIEW_REQUIRED: [YELLOW, "Review required"] };
-const MERGE = { CLEAN: [GREEN, "Ready to merge"], BLOCKED: [YELLOW, "Blocked"], BEHIND: [YELLOW, "Behind its base"], DIRTY: [RED, "Conflicts"], UNSTABLE: [YELLOW, "Checks not passing"], DRAFT: [GRAY, "Draft"] };
-const TRELLO = { green: "#4bce97", yellow: "#f5cd47", orange: "#fea362", red: "#f87168", purple: "#9f8fef", blue: "#579dff", sky: "#6cc3e0", lime: "#94c748", pink: "#e774bb", black: "#8590a2" };
+export const DECISION = { APPROVED: [GREEN, "Approved"], CHANGES_REQUESTED: [RED, "Changes requested"], REVIEW_REQUIRED: [YELLOW, "Review required"] };
+export const MERGE = { CLEAN: [GREEN, "Ready to merge"], BLOCKED: [YELLOW, "Blocked"], BEHIND: [YELLOW, "Behind its base"], DIRTY: [RED, "Conflicts"], UNSTABLE: [YELLOW, "Checks not passing"], DRAFT: [GRAY, "Draft"] };
+export const TRELLO = { green: "#4bce97", yellow: "#f5cd47", orange: "#fea362", red: "#f87168", purple: "#9f8fef", blue: "#579dff", sky: "#6cc3e0", lime: "#94c748", pink: "#e774bb", black: "#8590a2" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-// What was fetched, by URL, for the next opening (copies of this build share it).
-const memory = {};
 
 const pick = (c, dark) => c[dark ? 1 : 0];
 const ago = (ms) => {
@@ -56,13 +53,13 @@ function load(view, cx) {
   view.error = "";
   cx.spawn(async (cx) => {
     try {
-      memory[url] = isCard(url) ? await fetchCard(url, linkSettings(shared("jj-links"))) : await fetchGithub(url);
+      await loadPreview(url, linkSettings(shared("jj-links")));
     } catch (e) {
       view.error = `${e?.message ?? e}${e instanceof OpError ? " r tries again." : ""}`;
     }
     view.busy = false;
     cx.notify();
-    const parts = (memory[url]?.blocks ?? []).flatMap((b) => [...(b.parts ?? []), ...(b.inline ?? []).flatMap((c) => c.parts)]).filter((p) => p.img);
+    const parts = (previewOf(url)?.blocks ?? []).flatMap((b) => [...(b.parts ?? []), ...(b.inline ?? []).flatMap((c) => c.parts)]).filter((p) => p.img);
     const asked = parts.filter((p) => !(p.link in view.images)).map((p) => [p, cacheImage(p.img, p.auth)]);
     for (const [p, path] of asked) {
       view.images[p.link] = (await path) ?? false;
@@ -179,7 +176,7 @@ export function previewRender(view) {
   const t = theme();
   const dark = Boolean(settings()?.dark);
   const url = props()?.preview ?? "";
-  const data = memory[url] ?? null;
+  const data = previewOf(url);
   const rows = data ? rowsOf(view, data, t, dark) : [];
   view.at = Math.max(0, Math.min(view.at, rows.length - 1));
   const site = isCard(url) ? "Trello" : "GitHub";

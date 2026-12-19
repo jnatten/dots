@@ -87,6 +87,7 @@ function entries() {
     { group: CLAUDE, title: waiting ? "Move the space back from Waiting" : "Move the space to Waiting", action: "jj-tabs.wait", icon: chrome("clock"), when: space },
 
     { group: SPACES, title: "New space", action: "space.new", icon: chrome("plus") },
+    { group: SPACES, title: "Exposé", action: "jj-spaces.expose", icon: "mods/jj-spaces/layout-grid.svg", detail: "Every space as a card, with its agents' latest replies and its links", words: "overview grid cards mission control expose" },
     ...(connected.length ? [{ group: SPACES, title: "New space on this computer", action: { command: "space.new", args: { machine: "" } }, icon: chrome("plus") }] : []),
     ...connected.map((m) => ({ group: SPACES, title: `New space on ${m}`, action: { command: "space.new", args: { machine: m } }, icon: chrome("server") })),
     { group: SPACES, id: "new-folder", title: "New folder…", open: newFolder, icon: chrome("folder-plus"), detail: "A folder of spaces in the sidebar", words: "sidebar group" },

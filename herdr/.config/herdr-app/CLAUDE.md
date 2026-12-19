@@ -100,6 +100,26 @@ Space on the board (ctrl-space in the tasks list) previews the selected PR, issu
 curl (a mod's fetch has no bytes) into `jj-cache/preview` in Herdr's home, GitHub's through the
 signed URLs in `bodyHTML`, Trello's with its key and token.
 
+The exposé (cmd-e, `jj-spaces.expose`, or the grid button beside the sidebar's filter; again closes it,
+`shared("expose.open")`) lays every space the sidebar lists out as a card: `mods/jj-spaces/expose.js`, a
+jj-spaces overlay `{ expose: true }` drawing its own card (`frame: "none"`). The spaces and their order are
+the sidebar's (`shared("spaces.listed")`, which follows the machine filter and has folded folders' and
+Waiting's spaces too, with `spaces.folder`, `space-folders` and `spaces.waiting`), each card edged in its
+folder's color and naming it. As Mission Control does with windows, every card is drawn at one scale, the
+biggest at which they all fit on the screen together (`layoutOf`, from 1.2 down to 0.55, below which they
+scroll), packed into columns, each card into the shortest (`pack`). Herdr can't scale an element, so every
+size on a card is multiplied by that scale, and each card measures its own height (`memory.heights`, at
+scale 1) for the next layout. On it each agent (`treeContext()`) leads with its title, then its update, your
+last prompt and Claude's latest reply: `latest.mjs`, run on each machine when the exposé opens and every
+15 s for agents working or whose state changed, by the terminal's `claude.session` label or its foreground
+pid (`hc get`, then `~/.claude/sessions/<pid>.json`). It copies `prompt()` and `SKIP` from jj-sessions'
+`peek.mjs`: change both. Then each of the space's links as the sidebar shows them
+(`shared("github").shown.links`, published for it): its row and status (a tracked PR's from `prs.info`),
+then what the Quick Look fetches of it (facts, labels, the description's start, its first image). The
+Quick Look and the exposé share what was fetched (`previewOf`/`loadPreview` in `preview-data.js`), kept for
+2 minutes in the exposé. hjkl moves between cards as they lie (up and down a column, left and right to the nearest), ↵ shows the space, 1–9 focus its agents, space opens
+the Quick Look of its first link; a click on a card, agent or link goes there or opens it.
+
 Figma links are links too (`figmaUrl` and `figmaIn` in `mods/jj-spaces/github.js`): those in a PR's or
 issue's description, comments and reviews (`writing`), in a Trello card's description, comments or
 attachments (`figmaOf` in trello.js), and those linked by hand. Figma isn't asked: a link shows its

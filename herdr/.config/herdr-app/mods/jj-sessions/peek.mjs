@@ -3,6 +3,7 @@
 // the last LAST turns of its main thread, each a prompt you typed and what Claude wrote and ran
 // after it, in order, a run of tool calls one step.
 // `node peek.mjs <session id>`, or its source through `node --input-type=module -e "$src" <id>`.
+// jj-spaces/latest.mjs keeps a copy of prompt() and SKIP: change both.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";

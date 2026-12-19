@@ -23,6 +23,7 @@
     "cmd-k": "mod.open:jj-sessions",
     "cmd-o": "mod.open:jj-open",
     "cmd-j": "mod.open:jj-workspace",
+    "cmd-e": "jj-spaces.expose",
     "cmd-,": "app.settings",
     "cmd-d": "pane.split:right",
     "cmd-shift-d": "pane.split:down",
