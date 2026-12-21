@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>dev.natten.ccdots</string>
+	<string>dev.natten.herdots</string>
 	<!-- launchd expands neither ~ nor $HOME, and these machines do not share a
 	     username, so sh resolves the paths instead. exec keeps launchd
 	     supervising the app itself rather than a shell wrapping it -->
@@ -11,7 +11,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>exec "$HOME/.config/ccdots/ccdots.app/Contents/MacOS/ccdots" &gt;&gt; "$HOME/Library/Logs/ccdots.log" 2&gt;&amp;1</string>
+		<string>exec "$HOME/.config/herdots/herdots.app/Contents/MacOS/herdots" &gt;&gt; "$HOME/Library/Logs/herdots.log" 2&gt;&amp;1</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>

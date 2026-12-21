@@ -1,10 +1,10 @@
-# Builds ccdots.app: swift build, then the bundle around the binary. The bundle
+# Builds herdots.app: swift build, then the bundle around the binary. The bundle
 # is committed, because launchd must not wait on a compiler at login.
-APP   := ccdots.app
-BIN   := .build/release/ccdots
-EXE   := $(APP)/Contents/MacOS/ccdots
-SRC   := $(wildcard Sources/ccdots/*.swift)
-LABEL := dev.natten.ccdots
+APP   := herdots.app
+BIN   := .build/release/herdots
+EXE   := $(APP)/Contents/MacOS/herdots
+SRC   := $(wildcard Sources/herdots/*.swift)
+LABEL := dev.natten.herdots
 UID   := $(shell id -u)
 
 .PHONY: all run load unload reload sign clean

@@ -8,16 +8,14 @@ enum Shell {
         let failed: Bool
     }
 
-    @discardableResult
-    static func tmux(_ arguments: [String], timeout: TimeInterval = 2) -> Output {
-        run("/usr/bin/env", ["tmux"] + arguments, timeout: timeout)
-    }
-
-    static func run(_ path: String, _ arguments: [String] = [], timeout: TimeInterval) -> Output {
+    static func run(_ path: String, _ arguments: [String] = [],
+                    environment extra: [String: String] = [:],
+                    timeout: TimeInterval) -> Output {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: path)
         task.arguments = arguments
-        task.environment = environment
+        task.environment = environment.merging(extra) { _, new in new }
+        task.standardInput = FileHandle.nullDevice
 
         let out = Pipe()
         let err = Pipe()
@@ -30,7 +28,7 @@ enum Shell {
             return Output(status: -1, stdout: "", stderr: "\(error)", failed: true)
         }
 
-        // Both pipes get drained, and concurrently: a script that filled the
+        // Both pipes get drained, and concurrently: a program that filled the
         // stderr buffer while we blocked on stdout would never get to exit
         let collected = Collector()
         let drained = DispatchSemaphore(value: 0)
@@ -55,13 +53,14 @@ enum Shell {
                       failed: collected.timedOut || task.terminationStatus != 0)
     }
 
-    // launchd hands an agent a PATH with no homebrew in it, which is where both
-    // tmux and jq live
+    // launchd hands an agent a PATH without ~/.local/bin, where hc and
+    // herdr-app live, and herdr-app may run hc
     private static var environment: [String: String] {
         var environment = ProcessInfo.processInfo.environment
         let path = environment["PATH"] ?? "/usr/bin:/bin"
-        if !path.split(separator: ":").contains("/opt/homebrew/bin") {
-            environment["PATH"] = "/opt/homebrew/bin:" + path
+        let local = NSHomeDirectory() + "/.local/bin"
+        if !path.split(separator: ":").contains(Substring(local)) {
+            environment["PATH"] = local + ":/opt/homebrew/bin:" + path
         }
         return environment
     }

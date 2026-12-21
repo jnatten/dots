@@ -1,23 +1,23 @@
 import AppKit
 
-// A panel that shows a session's new state for a few seconds and then fades.
+// A panel that shows an agent's new status for a few seconds and then fades.
 // Ours rather than a Notification Center banner: no authorisation prompt, no
 // notification history to clear afterwards, and the five seconds are ours to
 // set rather than a system preference
 final class Toast {
     private static let lifetime: TimeInterval = 5
-    private static let size = NSSize(width: 340, height: 56)
+    private static let size = NSSize(width: 360, height: 58)
     private static let margin: CGFloat = 12
     private static let gap: CGFloat = 8
     private static var live: [Toast] = []
 
     private let panel: NSPanel
-    private let pane: String
+    private let address: String
     private let pick: (String) -> Void
     private var timer: Timer?
 
-    static func show(_ session: Session, pick: @escaping (String) -> Void) {
-        let toast = Toast(session, pick: pick)
+    static func show(_ agent: Agent, pick: @escaping (String) -> Void) {
+        let toast = Toast(agent, pick: pick)
         live.append(toast)
         layout()
         toast.panel.alphaValue = 0
@@ -26,10 +26,9 @@ final class Toast {
             context.duration = 0.15
             toast.panel.animator().alphaValue = 1
         }
-        toast.timer = Timer.scheduledTimer(withTimeInterval: lifetime, repeats: false) { _ in
-            toast.dismiss()
-        }
-        RunLoop.main.add(toast.timer!, forMode: .common)
+        let timer = Timer(timeInterval: lifetime, repeats: false) { _ in toast.dismiss() }
+        RunLoop.main.add(timer, forMode: .common)
+        toast.timer = timer
     }
 
     // Newest at the top, the rest pushed down by however many are still up
@@ -44,8 +43,8 @@ final class Toast {
         }
     }
 
-    private init(_ session: Session, pick: @escaping (String) -> Void) {
-        self.pane = session.pane
+    private init(_ agent: Agent, pick: @escaping (String) -> Void) {
+        address = agent.address
         self.pick = pick
 
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: Toast.size),
@@ -63,15 +62,16 @@ final class Toast {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                                     .stationary, .ignoresCycle]
 
+        let colour = agent.status.colour
         let body = ClickView(frame: NSRect(origin: .zero, size: Toast.size))
         body.wantsLayer = true
         body.layer?.cornerRadius = 10
-        body.layer?.backgroundColor = Palette.deep.withAlphaComponent(0.96).cgColor
+        body.layer?.backgroundColor = Palette.popover.withAlphaComponent(0.97).cgColor
         body.layer?.borderWidth = 1
-        body.layer?.borderColor = session.state.colour.withAlphaComponent(0.5).cgColor
+        body.layer?.borderColor = colour.withAlphaComponent(0.5).cgColor
         body.onClick = { [weak self] in
             guard let self else { return }
-            self.pick(self.pane)
+            self.pick(self.address)
             self.dismiss()
         }
         panel.contentView = body
@@ -79,39 +79,32 @@ final class Toast {
         let dot = NSView(frame: NSRect(x: 14, y: Toast.size.height / 2 - 4, width: 8, height: 8))
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4
-        dot.layer?.backgroundColor = session.state.colour.cgColor
+        dot.layer?.backgroundColor = colour.cgColor
         body.addSubview(dot)
 
+        let place = [agent.space, agent.tab, agent.machine].compactMap { $0 }.joined(separator: " / ")
+        let said = [agent.message, place.isEmpty ? nil : place].compactMap { $0 }.joined(separator: " · ")
+
         let heading = label(NSFont.systemFont(ofSize: 12, weight: .semibold))
-        heading.attributedStringValue = Toast.heading(session)
-        heading.frame = NSRect(x: 32, y: 29, width: Toast.size.width - 44, height: 16)
+        let head = NSMutableAttributedString(
+            string: agent.status.word.prefix(1).uppercased() + agent.status.word.dropFirst(),
+            attributes: [.foregroundColor: colour,
+                         .font: NSFont.systemFont(ofSize: 12, weight: .bold)])
+        head.append(NSAttributedString(
+            string: "  " + agent.name,
+            attributes: [.foregroundColor: Palette.foreground,
+                         .font: NSFont.systemFont(ofSize: 12, weight: .semibold)]))
+        heading.attributedStringValue = head
+        let headingY = said.isEmpty ? (Toast.size.height - 16) / 2 : 31
+        heading.frame = NSRect(x: 32, y: headingY, width: Toast.size.width - 44, height: 16)
         body.addSubview(heading)
 
+        guard !said.isEmpty else { return }
         let detail = label(NSFont.systemFont(ofSize: 11, weight: .regular))
-        detail.stringValue = Toast.detail(session)
+        detail.stringValue = said
         detail.textColor = Palette.dim
-        detail.frame = NSRect(x: 32, y: 11, width: Toast.size.width - 44, height: 15)
+        detail.frame = NSRect(x: 32, y: 12, width: Toast.size.width - 44, height: 15)
         body.addSubview(detail)
-    }
-
-    private static func heading(_ session: Session) -> NSAttributedString {
-        let text = NSMutableAttributedString(
-            string: session.state.rawValue,
-            attributes: [.foregroundColor: session.state.colour,
-                         .font: NSFont.systemFont(ofSize: 12, weight: .bold)])
-        text.append(NSAttributedString(
-            string: "  " + session.name,
-            attributes: [.foregroundColor: NSColor.white,
-                         .font: NSFont.systemFont(ofSize: 12, weight: .semibold)]))
-        return text
-    }
-
-    private static func detail(_ session: Session) -> String {
-        let where_ = (session.cwd as NSString).abbreviatingWithTildeInPath
-        if session.state == .waiting, !session.detail.isEmpty {
-            return session.detail + " · " + where_
-        }
-        return where_
     }
 
     private func label(_ font: NSFont) -> NSTextField {

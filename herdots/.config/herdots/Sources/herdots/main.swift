@@ -4,7 +4,7 @@ import AppKit
 // second set of dots to the bar. Counting registrations is not enough: an
 // instance that has just been killed lingers in LaunchServices for a moment,
 // and make reload would exit against its own ghost
-let identifier = Bundle.main.bundleIdentifier ?? "dev.natten.ccdots"
+let identifier = Bundle.main.bundleIdentifier ?? "dev.natten.herdots"
 let mine = ProcessInfo.processInfo.processIdentifier
 let others = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
     .filter { $0.processIdentifier != mine && !$0.isTerminated }
