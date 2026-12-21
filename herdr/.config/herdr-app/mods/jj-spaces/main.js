@@ -745,7 +745,14 @@ export default class Spaces extends View {
     this.syncing = true;
     this.linksAt = now;
     const before = edited();
-    cx.spawn(async (cx) => {
+    // Temporary: each pass's step and errors in shared("debug.links"), to find why the sidebar's links stopped updating.
+    const trace = { started: new Date().toISOString(), step: "start", errors: [] };
+    const mark = (step) => {
+      trace.step = step;
+      setShared("debug.links", { ...trace, errors: [...trace.errors] });
+    };
+    const fail = (step, e) => trace.errors.push({ step, error: String(e?.stack ?? e) });
+    const pass = async () => {
       const known = machines();
       const names = new Set(known.map((m) => m.name ?? null));
       const cache = { "github.links": {}, "github.hidden": {}, "github.agent-links": {} };
@@ -764,6 +771,7 @@ export default class Spaces extends View {
           agents: new Set(terminals().filter((t) => t.state === "live" && mine(t.address)).map((t) => split(t.address)[1])),
         };
         const move = !moved.has(on ?? "");
+        mark(`links ${on ?? "local"}`);
         try {
           const doc = await updateLinks(on, (doc) => {
             if (move) {
@@ -792,13 +800,19 @@ export default class Spaces extends View {
           for (const [bare, e] of Object.entries(doc.agents)) if (e.links?.length) cache["github.agent-links"][full(bare)] = e.links;
           waiting = [...waiting.filter((id) => !mine(id)), ...Object.entries(doc.spaces).filter(([, e]) => e.waiting).map(([bare]) => full(bare))];
           moved.add(on ?? "");
-        } catch {}
+        } catch (e) {
+          fail(`links ${on ?? "local"}`, e);
+        }
+        mark(`history ${on ?? "local"}`);
         try {
           const sessions = await this.recordHistory(on, mine, before);
           for (const id of Object.keys(tasks)) if (mine(id)) delete tasks[id];
           for (const [sid, e] of Object.entries(sessions)) tasks[full(sid)] = { ...e, machine: on };
-        } catch {}
+        } catch (e) {
+          fail(`history ${on ?? "local"}`, e);
+        }
       }
+      mark("write");
       this.missing = missing;
       if (edited() === before) {
         for (const [key, value] of Object.entries(cache)) if (JSON.stringify(value) !== JSON.stringify(shared(key) ?? {})) setShared(key, value);
@@ -806,8 +820,22 @@ export default class Spaces extends View {
         if (canon(tasks) !== canon(shared("tasks.sessions") ?? {})) setShared("tasks.sessions", tasks);
         const asked = this.asking || (shared("spaces.waiting.ask") ?? []).length > 0;
         if (!asked && JSON.stringify(waiting) !== JSON.stringify(shared("spaces.waiting") ?? [])) setShared("spaces.waiting", waiting);
-      } else this.linksAt = 0;
-      this.syncing = false;
+      } else {
+        this.linksAt = 0;
+        trace.skipped = "a link edit happened during the pass";
+      }
+    };
+    cx.spawn(async (cx) => {
+      mark("start");
+      try {
+        await pass();
+        mark("done");
+      } catch (e) {
+        fail(trace.step, e);
+        mark("threw");
+      } finally {
+        this.syncing = false;
+      }
       cx.notify();
     });
   }
