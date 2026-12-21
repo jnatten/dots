@@ -10,9 +10,9 @@
     "content": {
       "mod": "pane"
     },
+    "reveal": "always",
     "height": 26,
-    "position": "top",
-    "reveal": "always"
+    "position": "top"
   },
   "jj-agents": {
     "line": "off",
@@ -20,23 +20,23 @@
   },
   "jj-spaces": {
     "agents": "tree",
-    "card": "on",
-    "closed": "now",
     "compact": "on",
     "icon": "hidden",
+    "card": "on",
+    "closed": "now",
     "terminals": "commands"
   },
   "jj-sessions": {
     "results": "ranked"
   },
   "jj-board": {
+    "repos": [
+      "NDLANO/Issues"
+    ],
     "boards": [
       "6334241fc4c7a001b1527af7"
     ],
-    "hideEmpty": true,
-    "repos": [
-      "NDLANO/Issues"
-    ]
+    "hideEmpty": true
   },
   "jj-commands": {
     "skip": [
