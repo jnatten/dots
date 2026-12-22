@@ -21,7 +21,7 @@ If the user names a revision or revset, review that instead of `trunk()..@`. If 
 
 Use the commands the project actually runs: CI workflows first, then package.json scripts, nx.json/project.json, Makefile, justfile, mise.toml, build.mill or build.sbt.
 
-- Run typecheck, lint and tests for the affected projects. With nx in a colocated repo: `pnpm nx affected -t typecheck lint test --base=$(jj log -r 'trunk()' --no-graph -T commit_id)`.
+- Run typecheck, lint and tests for the affected projects. With nx in a colocated repo: `pnpm nx affected -t <targets> --base=$(jj log -r 'trunk()' --no-graph -T commit_id)`, with the target names CI uses (`typecheck` in one repo is `type-check` in another). nx can skip a target no project defines, so confirm each one ran before reporting it as passed.
 - If results look stale (errors in untouched code, missing types that exist, output contradicting the source), clear caches and rerun: `find . -name '*.tsbuildinfo' -not -path '*/node_modules/*' -delete; pnpm nx reset`.
 - A failure is a regression only if the change caused it. When unsure, check whether it fails on trunk too.
 
