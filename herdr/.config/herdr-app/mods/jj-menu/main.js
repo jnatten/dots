@@ -145,7 +145,7 @@ function items(p, git) {
               ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
               ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
             ]),
-        ["Link PR or issue\u2026", "jj-spaces", { link: tg.id }],
+        ...(agents().some((a) => a.space === tg.id) ? [["Link PR or issue\u2026", "jj-spaces", { link: tg.id }]] : []),
         ["New folder from here\u2026", "folder-dialog", { from: tg.id }],
         ...(tg.id in (shared("space-folders")?.pins ?? {}) ? [["Back to its own folder", "folder-op", { op: "unpin", space: tg.id }]] : []),
         waitingItem(tg.id, ""),

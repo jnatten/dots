@@ -1,7 +1,7 @@
 // The board (ctrl-a t): the tracked PRs (tracked.js; t tracks or untracks one), then the
 // open PRs in its repos and those involving you, grouped as GitHub's inbox does; the open
 // issues in its repos, by repo; and each Trello board turned on in the spacing dialog's
-// Board tab, as its columns. Each item shows how many Claude
+// Board tab, as its columns. Each item shows its live agents, how many ended Claude
 // sessions, PRs, issues and cards it's linked to: GitHub's own links, the cards and PRs in
 // descriptions (both ways), and the other links of the sessions that had it.
 // hjkl and ^N/^P move (in the lists ^D/^U half a page, ^J/^K five); ↵ picks one of its sessions or
@@ -16,6 +16,7 @@ import { GH, FINAL, isCard, isFigma, markRead, stateMark, unknown } from "./gith
 import { OpError, fetchBoard, linkSettings } from "./trello.js";
 import { boardRepos, boardSettings, fetchIssues, fetchPrs, startOf } from "./board-data.js";
 import { askTrack } from "./tracked.js";
+import { sessionIn } from "./claude.js";
 import { boardInfo, connectedMark, connections, ended, statusOf } from "./pr-status.js";
 import { footer, lit } from "./ui.js";
 
@@ -156,7 +157,7 @@ function sessionLinks() {
   for (const [id, e] of Object.entries(shared("tasks.sessions") ?? {})) for (const u of e.links ?? []) put(id, u);
   const direct = shared("github")?.shown?.direct ?? {};
   for (const t of terminals()) {
-    const sid = t.state === "live" && t.labels?.["claude.session"];
+    const sid = sessionIn(t)?.sid;
     if (!sid) continue;
     const machine = t.address.includes("/") ? t.address.split("/")[0] : null;
     for (const u of direct[t.address] ?? []) put(machine ? `${machine}/${sid}` : sid, u);
@@ -164,7 +165,7 @@ function sessionLinks() {
   return out;
 }
 
-// links: url -> Map(url -> why it's linked); sessions: url -> how many sessions had it.
+// links: url -> Map(url -> why it's linked).
 function graphOf(items) {
   const links = new Map();
   const add = (a, b, why) => {
@@ -182,14 +183,8 @@ function graphOf(items) {
       add(u, it.url, "mentions it");
     }
   }
-  const sessions = new Map();
-  for (const urls of sessionLinks().values()) {
-    for (const a of urls) {
-      sessions.set(a, (sessions.get(a) ?? 0) + 1);
-      for (const b of urls) add(a, b, "same session");
-    }
-  }
-  return { links, sessions };
+  for (const urls of sessionLinks().values()) for (const a of urls) for (const b of urls) add(a, b, "same session");
+  return { links };
 }
 
 export function showPrs() {
@@ -417,7 +412,7 @@ function counts(url, view, t) {
     .items_center()
     .text_size(11)
     .text_color(t.dim)
-    .children([...chip(ICON("terminal"), graph.sessions.get(url) ?? 0), ...chip(GH.open.icon, k.pr), ...chip(GH["issue-open"].icon, k.issue), ...chip(GH["trello-open"].icon, k.trello), ...chip(GH.figma.icon, k.figma)]);
+    .children([...chip(GH.open.icon, k.pr), ...chip(GH["issue-open"].icon, k.issue), ...chip(GH["trello-open"].icon, k.trello), ...chip(GH.figma.icon, k.figma)]);
 }
 
 const pick = (c, dark) => c[dark ? 1 : 0];
@@ -476,7 +471,7 @@ function prRow(view, p, i, on, t, con, wide) {
   if (wide)
     return row.child(icon).child(ref).child(title).child(status.w(250).flex_none())
       .child(h_flex().w(120).flex_none().justify_end().child(counts(p.url, view, t)))
-      .child(h_flex().w(36).flex_none().justify_center().child(agent))
+      .child(h_flex().w(56).flex_none().justify_center().child(agent))
       .child(author.w(110).flex().justify_end())
       .child(age);
   return row
@@ -484,7 +479,7 @@ function prRow(view, p, i, on, t, con, wide) {
     .child(h_flex().h(18).pl(24).gap(8).items_center().text_size(11).text_color(t.dim).child(status.flex_1().min_w(0)).child(counts(p.url, view, t)));
 }
 
-function issueRow(view, it, i, on, t, dark, login) {
+function issueRow(view, it, i, on, t, dark, login, con) {
   const who = it.assignees.length ? it.assignees : [it.author];
   const me = who.includes(login);
   return rowBase(`is-${it.url}`, on, t)
@@ -497,6 +492,7 @@ function issueRow(view, it, i, on, t, dark, login) {
       .child(div().truncate().child(l.name))))
     .child(div().flex_none().max_w(130).truncate().text_size(11.5).text_color(me ? t.foreground : t.dim).when(me, (el) => el.font_semibold()).child(me ? "you" : who.join(", ")))
     .child(counts(it.url, view, t))
+    .child(connectedMark(t, con.live.get(it.url) ?? [], con.past.get(it.url) ?? 0))
     .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(ago(it.updated)));
 }
 
@@ -505,7 +501,7 @@ function listBody(view, t, dark) {
   const children = [];
   const childOf = [];
   const login = memory.data[tab.id]?.login ?? "";
-  const con = tab.id === "prs" ? connections() : null;
+  const con = connections();
   const wide = wideOf(view);
   let n = 0;
   for (const sec of sections) {
@@ -513,7 +509,7 @@ function listBody(view, t, dark) {
     for (const it of sec.items) {
       childOf[n] = children.length;
       const on = n === view.model.at;
-      children.push(tab.id === "prs" ? prRow(view, it, n, on, t, con, wide) : issueRow(view, it, n, on, t, dark, login));
+      children.push(tab.id === "prs" ? prRow(view, it, n, on, t, con, wide) : issueRow(view, it, n, on, t, dark, login, con));
       n++;
     }
   }
@@ -542,7 +538,7 @@ function dateOf(ms) {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : ""}`;
 }
 
-function card(view, tab, c, col, row, on, t, dark) {
+function card(view, tab, c, col, row, on, t, dark, con) {
   const overdue = c.due && !c.dueComplete && c.due < Date.now();
   const dueColor = c.dueComplete ? pick(GREEN, dark) : overdue ? pick(RED, dark) : t.dim;
   const named = c.labels.filter((l) => l.name);
@@ -568,6 +564,7 @@ function card(view, tab, c, col, row, on, t, dark) {
       .when(Boolean(c.due), (el) => el.child(h_flex().flex_none().gap(3).items_center().text_color(dueColor).child(svg(ICON(c.dueComplete ? "circle-check" : "clock")).size(11)).child(dateOf(c.due))))
       .child(div().flex_1())
       .child(counts(c.url, view, t))
+      .child(connectedMark(t, con.live.get(c.url) ?? [], con.past.get(c.url) ?? 0))
       .children(c.members.slice(0, 3).map((m) => div().size(18).flex_none().flex().items_center().justify_center().rounded(9).bg(t.raised).text_size(8.5).font_semibold().text_color(t.muted).child(m.initials))));
 }
 
@@ -576,6 +573,7 @@ function boardBody(view, t, dark) {
   const b = memory.data[tab.id];
   if (!b) return div().flex_1().p(10).text_color(memory.errors[tab.id] ? t.blocked : t.dim).child(memory.errors[tab.id] ? `${memory.errors[tab.id]} r tries again.` : view.busy[tab.id] ? "Asking Trello…" : "");
   if (!cols.length) return div().flex_1().p(10).text_color(t.dim).child(b.lists.length ? "No cards. e shows the empty columns." : "This board has no lists.");
+  const con = connections();
   return h_flex()
     .id(`cols-${tab.id}`)
     .flex_1()
@@ -602,7 +600,7 @@ function boardBody(view, t, dark) {
         .gap(6)
         .overflow_y_scrollbar()
         .when(Boolean(view.cardScroll[c]), (el) => el.track_scroll(view.cardScroll[c]))
-        .children(l.cards.map((x, r) => card(view, tab, x, c, r, c === view.model.at.col && r === view.model.at.row, t, dark)))
+        .children(l.cards.map((x, r) => card(view, tab, x, c, r, c === view.model.at.col && r === view.model.at.row, t, dark, con)))
         .when(!l.cards.length, (el) => el.child(div().px(4).py(6).text_size(12).text_color(t.dim).child("No cards"))))));
 }
 

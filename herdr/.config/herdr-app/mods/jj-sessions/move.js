@@ -6,7 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, shared, props, closeOverlay } from "herdr";
-import { mapPath, move } from "./sessions.js";
+import { mapPath, move, sessionIn } from "./sessions.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 
@@ -14,10 +14,10 @@ const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 function sessionOf() {
   const address = props()?.move ?? "";
   const t = terminals().find((t) => t.address === address);
-  const id = t?.labels?.["claude.session"];
+  const { sid: id, cwd } = sessionIn(t) ?? {};
   if (!id) return null;
   const a = agents().find((a) => a.address === address);
-  return { id, cwd: t.labels["claude.cwd"] || t.cwd || "", machine: address.includes("/") ? address.split("/")[0] : null, title: t.labels["jj.description"] || a?.title || "Claude" };
+  return { id, cwd: cwd || t.cwd || "", machine: address.includes("/") ? address.split("/")[0] : null, title: t.labels?.["jj.description"] || a?.title || "Claude" };
 }
 
 // Where it could go: every other machine, connected ones first, with its folder there.

@@ -1,12 +1,14 @@
 // Hand-made links and the Waiting mark, kept on the machine each space and agent lives
 // on: herdr-core's `jj-links` document there, { spaces: { "<space id>": { links, hidden,
-// waiting? } }, agents: { "<terminal address>": { links } } } with that machine's bare
-// ids, so every screen sees and edits the same ones. Asked through `hc connect`; doc.set
+// waiting? } }, agents: { "<terminal address>": { links, hidden?, session?, pid? } } } with that
+// machine's bare ids, so every screen sees and edits the same ones. An agent's entry says which
+// Claude session its links are for (bindAgent). Asked through `hc connect`; doc.set
 // only writes over the version it was given.
 // Beside it, `jj-tasks` remembers which Claude sessions had which links, for the tasks
 // list (ctrl-a T), after their terminals end: { sessions: { "<session id>": { links, off?,
-// cwd, title, space?, spaceName?, terminal?, at } } } on the machine the session ran on,
-// `off` the links it was told to forget, which its transcript doesn't bring back.
+// hand?, hidden?, cwd, title, space?, spaceName?, terminal?, at } } } on the machine the session ran on,
+// `off` the links it was told to forget, which its transcript doesn't bring back, `hand` those
+// linked to it by hand and `hidden` those hidden from it, which it gets back when it's resumed.
 
 import { exec } from "herdr";
 
@@ -81,8 +83,9 @@ export async function linksOf(on) {
 
 export const updateLinks = (on, update) => updateDoc(NAME, on, shaped, update);
 
-// A space's { links, hidden, waiting } ({ space: id }) or an agent's { links }
-// ({ agent: address }) through `change`; one with nothing left is left out.
+// A space's { links, hidden, waiting } ({ space: id }) or an agent's { links, hidden }
+// ({ agent: address }) through `change`; one with nothing left is left out, except an agent's that
+// says its session: without it the session's links would look like they're still to be given back.
 export async function editLinks(target, change) {
   const kind = target.agent ? "agents" : "spaces";
   const [on, bare] = split(target.agent ?? target.space);
@@ -91,8 +94,8 @@ export async function editLinks(target, change) {
     return await updateLinks(on, (doc) => {
       const was = doc[kind][bare];
       const entry = change({ links: was?.links ?? [], hidden: was?.hidden ?? [], waiting: Boolean(was?.waiting) });
-      if (!entry.links.length && !entry.hidden?.length && !entry.waiting) delete doc[kind][bare];
-      else if (kind === "agents") doc[kind][bare] = { links: entry.links };
+      if (!entry.links.length && !entry.hidden?.length && !entry.waiting && !was?.session) delete doc[kind][bare];
+      else if (kind === "agents") doc[kind][bare] = agentEntry(entry.links, entry.hidden, was);
       else doc[kind][bare] = { links: entry.links, hidden: entry.hidden ?? [], ...(entry.waiting && { waiting: true }) };
       return doc;
     });
@@ -100,6 +103,28 @@ export async function editLinks(target, change) {
     edits++;
   }
 }
+
+const agentEntry = (links, hidden, on) => ({ links, ...(hidden?.length && { hidden }), ...(on?.session && { session: on.session }), ...(on?.pid && { pid: on.pid }) });
+const union = (...lists) => [...new Set(lists.flatMap((l) => l ?? []))];
+
+// A terminal's entry for the Claude session { sid, pid } it runs now. One that's back (resumed,
+// here or anywhere) gets what jj-tasks kept of it (`kept`, its sessions there) beside what was
+// linked since; a /clear (another session, the same process) keeps the agent's links; another
+// Claude started in the terminal leaves the last one's behind. A session from before `hand` was
+// kept gets every link it had, unless it was running all along (`baseline`).
+export function bindAgent(was, { sid, pid }, kept, baseline) {
+  const on = { session: sid, pid: pid ?? null };
+  if (was?.session === sid) return agentEntry(was.links ?? [], was.hidden, on);
+  const mine = kept[sid];
+  const last = kept[was?.session];
+  const cleared = Boolean(was?.session) && !mine?.hand && (!pid || !was.pid || pid === was.pid);
+  const since = (field, had) => (was?.[field] ?? []).filter((u) => cleared || !was.session || !(had ?? []).includes(u));
+  const back = mine?.hand ?? (baseline || cleared ? [] : mine?.links);
+  return agentEntry(union(back, since("links", last?.hand)), union(mine?.hidden, since("hidden", last?.hidden)), on);
+}
+
+// What the machine's jj-tasks has of each session, as stored.
+export const keptSessions = async (on) => shapedTasks((await docOf("jj-tasks", on)).value).sessions;
 
 export const setWaiting = (id, waiting) => editLinks({ space: id }, (e) => ({ ...e, waiting }));
 
@@ -123,6 +148,7 @@ export async function forgetHistory(on, sids, url) {
       for (const sid of sids) {
         const e = (doc.sessions[sid] ??= { links: [], at: Math.floor(Date.now() / 1000) });
         e.links = e.links.filter((u) => u !== url);
+        if (e.hand) e.hand = e.hand.filter((u) => u !== url);
         e.off = [...new Set([...(e.off ?? []), url])];
       }
       return doc;

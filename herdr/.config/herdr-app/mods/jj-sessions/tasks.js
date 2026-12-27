@@ -1,5 +1,5 @@
 // The tasks list (ctrl-a T): every PR, issue and Trello card a Claude session had linked
-// (by hand, through its space, or found by jj-spaces), on any machine, each with those
+// (by hand, through its branch, or found by jj-spaces), on any machine, each with those
 // sessions under it. jj-spaces keeps them in each machine's jj-tasks document and shares
 // them as shared("tasks.sessions"); running ones add their links now. ↵ opens a task, goes
 // to a running session or resumes an ended one where it ran; ⌘↵ brings one from another
@@ -13,7 +13,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, spaces, panes, theme, settings, shared, setShared, props, run, exec, closeOverlay, openOverlay } from "herdr";
-import { ago, base, bring, label, missing, resume, startNew, worktree } from "./sessions.js";
+import { ago, base, bring, label, missing, resume, sessionIn, startNew, worktree } from "./sessions.js";
 import { footer, lit, searchBar, sectionHead } from "./ui.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -34,25 +34,25 @@ export const GH = {
   figma: { icon: "mods/jj-spaces/figma.svg", color: ORANGE, label: "" },
 };
 const FINAL = new Set(["merged", "closed", "issue-done", "issue-skip", "trello-done", "trello-archived"]);
-const FALLBACK = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon, figma: GH.figma.icon };
+export const FALLBACK = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon, figma: GH.figma.icon };
 const FIGMA = /^https:\/\/(?:www\.)?figma\.com\//;
 
 const machineOf = (id) => (id.includes("/") ? id.split("/")[0] : null);
 const keyOf = (s) => (s.machine ? `${s.machine}/${s.id}` : s.id);
 
 // What a URL jj-spaces hasn't looked up shows: its kind, repo and number.
-function guess(url) {
+export function guess(url) {
   if (/trello\.com\/c\//.test(url)) return { kind: "trello", url, repo: "", title: "" };
   if (FIGMA.test(url)) return { kind: "figma", url, repo: "", title: "" };
   const m = url.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
   return { kind: m?.[2] === "issues" ? "issue" : "pr", url, repo: m?.[1] ?? "", number: Number(m?.[3]) || null, title: "" };
 }
 
-const refOf = (it) => (it.kind === "figma" ? "Figma" : it.kind === "trello" ? it.repo || "Trello" : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
+export const refOf = (it) => (it.kind === "figma" ? "Figma" : it.kind === "trello" ? it.repo || "Trello" : `${it.repo.split("/").pop()}#${it.number ?? "?"}`);
 const site = (it) => (it.kind === "figma" ? "Figma" : it.kind === "trello" ? "Trello" : "GitHub");
 
 // Opens a link in the browser; a Figma one in Figma's app (its figma:// scheme), when there is one.
-async function openUrl(url) {
+export async function openUrl(url) {
   if (FIGMA.test(url) && (await exec("open", [url.replace(/^https:\/\/(?:www\.)?figma\.com\//, "figma://")]).catch(() => null))?.code === 0) return;
   await exec("open", [url]).catch(() => null);
 }
@@ -69,7 +69,7 @@ function sessionsNow() {
   const as = agents();
   const now = Math.floor(Date.now() / 1000);
   for (const t of terminals()) {
-    const sid = t.state === "live" && t.labels?.["claude.session"];
+    const { sid, cwd } = sessionIn(t) ?? {};
     if (!sid) continue;
     const machine = machineOf(t.address);
     const s = { id: sid, machine };
@@ -79,8 +79,8 @@ function sessionsNow() {
     const a = as.find((a) => a.address === t.address);
     out[keyOf(s)] = {
       ...s,
-      cwd: t.labels["claude.cwd"] || was?.cwd || "",
-      title: t.labels["jj.description"] || a?.title || was?.title || "Claude",
+      cwd: cwd || was?.cwd || "",
+      title: t.labels?.["jj.description"] || a?.title || was?.title || "Claude",
       space: a?.space ?? was?.space ?? null,
       spaceName: (a && shared("names")?.spaces?.[a.space]) || a?.space_name || was?.spaceName || "",
       links,
@@ -429,7 +429,7 @@ export function taskRender(view, t) {
         .children(children)
         .when(only && unplaced.length > 0, (el) => el.child(div().px(10).pt(8).text_size(12).text_color(t.dim).child(`No checkout of ${unplaced.join(", ")} in the sidebar's folders or spaces to start a session in.`)))
         .when(only && !props()?.start?.repos?.length && !props()?.start?.others, (el) => el.child(div().px(10).pt(8).text_size(12).text_color(t.dim).child("No repo to start a session in.")))
-        .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child(none ? "No linked tasks yet. Link a PR, issue or card to an agent with ctrl-a g, or to its space with ctrl-a G." : "No matching tasks."))),
+        .when(empty, (el) => el.child(div().p(10).text_color(t.dim).child(none ? "No linked tasks yet. Link a PR, issue or card to an agent with ctrl-a g." : "No matching tasks."))),
     )
     .child(footer(t, [view.busy ? "" : hintOf(view, selected), (selected?.task || props()?.url) && "⌃space preview", "esc close"].filter(Boolean).join(" · "), view.busy ? hintOf(view, selected) : null, view.error));
 }

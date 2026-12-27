@@ -57,8 +57,9 @@ export function facts(s, items, tasks) {
     ...urls.map((url) => {
       const it = items[url];
       const m = url.match(/github\.com\/[^/]+\/([^/]+)\/(pull|issues)\/(\d+)/);
-      const text = [m ? `${m[1]}#${m[3]}` : it?.repo || "Trello card", it?.title].filter(Boolean).join(" ");
-      const icon = !m ? "mods/jj-spaces/trello.svg" : m[2] === "pull" ? "mods/jj-spaces/git-pull-request.svg" : "mods/jj-spaces/circle-dot.svg";
+      const figma = /figma\.com\//.test(url);
+      const text = [m ? `${m[1]}#${m[3]}` : figma ? "Figma" : it?.repo || "Trello card", it?.title].filter(Boolean).join(" ");
+      const icon = figma ? "mods/jj-spaces/figma.svg" : !m ? "mods/jj-spaces/trello.svg" : m[2] === "pull" ? "mods/jj-spaces/git-pull-request.svg" : "mods/jj-spaces/circle-dot.svg";
       return { text, icon, url, state: it?.state, search: `${text} ${m ? `#${m[3]}` : ""} ${url}`.toLowerCase() };
     }),
   ];
@@ -123,8 +124,34 @@ async function nearest(cwd, on) {
   return dir || null;
 }
 
+// The Claude session in a terminal, { sid, cwd }, as jj-spaces/claude.js finds it (a copy of its).
+export function sessionIn(t) {
+  if (t?.state !== "live") return null;
+  const s = shared("claude.sessions")?.[t.address];
+  if (s !== undefined) return s;
+  const sid = t.labels?.["claude.session"];
+  return sid ? { sid, cwd: t.labels["claude.cwd"] ?? "" } : null;
+}
+
+// What a session is linked to, for the previews: a running one's as the sidebar shows them, an
+// ended one's as jj-tasks kept them, then the cards, issues or PRs and Figma links those bring
+// along (one hop, as jj-spaces/github.js' expand, by the Links tab's settings).
+export function linksFor(s) {
+  const gh = shared("github") ?? {};
+  const t = runningIn(s.id);
+  const now = t ? gh.shown?.agents?.[t.address] : null;
+  if (now) return now;
+  if (t) return [];
+  const cfg = shared("jj-links") ?? {};
+  const items = gh.items ?? {};
+  const own = shared("tasks.sessions")?.[keyOf(s)]?.links ?? [];
+  const near = own.flatMap((u) => [...(cfg.related === false ? [] : items[u]?.links ?? []), ...(cfg.trello === false ? [] : items[u]?.trello ?? [])]);
+  const all = [...own, ...near];
+  return [...new Set([...all, ...all.flatMap((u) => items[u]?.figma ?? [])])];
+}
+
 // The live terminal running session id on any machine (one brought here is the same session).
-export const runningIn = (id) => terminals().find((t) => t.state === "live" && t.labels?.["claude.session"] === id);
+export const runningIn = (id) => terminals().find((t) => sessionIn(t)?.sid === id);
 
 // Resumes { id, cwd, machine?, space? } on its machine (null: this one), in its space
 // while that's open, or goes to it wherever it's running. here: when the session's folder

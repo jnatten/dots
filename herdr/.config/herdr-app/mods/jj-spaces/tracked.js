@@ -10,7 +10,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { machines, openOverlay, shared, setShared, window } from "herdr";
+import { machines, openOverlay, shared, setShared, terminals, window } from "herdr";
+import { sessionIn } from "./claude.js";
 import { canon, docOf, updateDoc } from "./docs.js";
 import { GH, openItem, prKey, stateMark, unknown } from "./github.js";
 import { startOf } from "./board-data.js";
@@ -28,9 +29,12 @@ const newer = (a, b) => !b || (a.at ?? 0) > (b.at ?? 0);
 const KEEP = { now: 0, hour: 3600000, day: DAY };
 const expired = (it, now) => ended(it) && Boolean(it.closed) && now - it.closed >= (KEEP[shared("jj-spaces")?.closed] ?? DAY);
 
+// url -> Map(terminal or space -> its Claude session, or itself): a session resumed in another
+// terminal is no new holder.
 function holdersOf(...maps) {
   const out = new Map();
-  for (const m of maps) for (const [id, urls] of Object.entries(m ?? {})) for (const u of urls ?? []) if (PULL.test(u)) (out.get(u) ?? out.set(u, new Set()).get(u)).add(id);
+  const by = new Map(terminals().map((t) => [t.address, sessionIn(t)?.sid]));
+  for (const m of maps) for (const [id, urls] of Object.entries(m ?? {})) for (const u of urls ?? []) if (PULL.test(u)) (out.get(u) ?? out.set(u, new Map()).get(u)).set(id, by.get(id) ?? id);
   return out;
 }
 
@@ -39,13 +43,13 @@ function holdersOf(...maps) {
 // for a month and held by nobody, an entry goes (`drop`).
 function settle(prs, holders, items, asks, now) {
   const out = { ...prs };
-  const held = (url) => [...(holders.get(url) ?? [])];
+  const held = (url) => [...new Set([...(holders.get(url) ?? [])].flat())];
   for (const a of asks) out[a.url] = a.on ? { on: true, at: now } : { on: false, at: now, by: held(a.url) };
   for (const [url, hs] of holders) {
     const it = items[url];
     if (it?.kind !== "pr" || !GH[it.state] || expired(it, now)) continue;
     const e = out[url];
-    if (!e || (!e.on && [...hs].some((h) => !(e.by ?? []).includes(h)))) out[url] = { on: true, at: now };
+    if (!e || (!e.on && [...hs].some((ids) => !ids.some((id) => (e.by ?? []).includes(id))))) out[url] = { on: true, at: now };
   }
   const drop = new Set();
   for (const [url, e] of Object.entries(out)) {

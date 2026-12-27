@@ -14,6 +14,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, settings, shared, setShared, spaces, agents, terminals, run, exec, hc, appHome, readTextFile, window } from "herdr";
 import { FINAL, GH, isCard, isFigma, markRead, openUrl, stateMark, tipOf, unknown } from "./github.js";
 import { OpError, linkSettings } from "./trello.js";
+import { sessionIn } from "./claude.js";
 import { cacheImage, loadPreview, previewAt, previewOf } from "./preview-data.js";
 import { CHECK, DECISION, MERGE, TRELLO } from "./preview.js";
 import { statusOf } from "./pr-status.js";
@@ -164,7 +165,7 @@ function imageDue(data, cx) {
 
 // Every Claude agent's last prompt and reply on opening, then every LATEST those working or whose
 // state changed while the window is visible, a latest.mjs run per machine, each drawn as it answers.
-// A terminal without the claude.session label is asked by its foreground process (pid:).
+// A terminal whose session claude.js doesn't know yet is asked by its foreground process (pid:).
 function latestDue(view, cx) {
   if (view.asking || Date.now() < view.latestAt || (view.latestAt && window()?.visible === false)) return;
   const first = !view.latestAt;
@@ -175,10 +176,10 @@ function latestDue(view, cx) {
   view.asking = true;
   cx.spawn(async (cx) => {
     const by = new Map();
-    const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
+    const terms = new Map(terminals().map((x) => [x.address, x]));
     const entries = await Promise.all(due.map(async (a) => {
       memory.stamp[a.address] = changed[a.address]?.at ?? 0;
-      const id = labels.get(a.address)?.["claude.session"];
+      const id = sessionIn(terms.get(a.address))?.sid;
       if (id) return id;
       try {
         const pid = JSON.parse((await hc(["get", a.address, "--json"])).stdout).foreground?.pid;

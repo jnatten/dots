@@ -83,7 +83,6 @@
     "ctrl-a g": "jj-spaces.link",
     "ctrl-a h": "jj-tabs.wait",
     "ctrl-a shift-h": "jj-tabs.waiting",
-    "ctrl-a shift-g": "jj-spaces.link-space",
     "ctrl-a k": "mod.open:jj-scroll",
     "ctrl-a z": "jj-spaces.fold-all",
     "ctrl-a shift-z": "jj-spaces.unfold-all",

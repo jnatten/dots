@@ -6,6 +6,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, settings, shared, terminals } from "herdr";
 import { GH, graphql, prKey, tipOf } from "./github.js";
+import { sessionIn } from "./claude.js";
 import { RANK, statusMark } from "./agent-parts.js";
 
 const GREEN = ["#1a7f37", "#3fb950"], RED = ["#cf222e", "#f85149"], YELLOW = ["#9a6700", "#d29922"], BLUE = ["#0969da", "#4493f8"];
@@ -100,7 +101,7 @@ export function connections() {
   for (const a of agents()) for (const u of direct[a.address] ?? []) (live.get(u) ?? live.set(u, []).get(u)).push(a);
   const running = new Set();
   for (const x of terminals()) {
-    const sid = x.state === "live" && x.labels?.["claude.session"];
+    const sid = sessionIn(x)?.sid;
     if (sid) running.add(x.address.includes("/") ? `${x.address.split("/")[0]}/${sid}` : sid);
   }
   const past = new Map();
@@ -110,10 +111,11 @@ export function connections() {
 
 export const lead = (list) => list.reduce((m, a) => (!m || (RANK[a.status] ?? 0) > (RANK[m.status] ?? 0) ? a : m), null);
 
-// The most urgent live agent's mark and how many there are, else how many ended sessions.
+// The most urgent live agent's mark and how many there are, then a clock with how many ended sessions.
 export function connectedMark(t, live, past) {
   const top = lead(live);
-  if (top) return h_flex().flex_none().gap(4).items_center().text_size(11).text_color(t.dim).child(statusMark(t, top, true)).when(live.length > 1, (el) => el.child(String(live.length)));
-  if (past) return h_flex().flex_none().gap(3).items_center().text_size(11).text_color(t.dim).child(svg("mods/workspace-chrome/terminal.svg").size(11)).child(String(past));
-  return div();
+  if (!top && !past) return div();
+  return h_flex().flex_none().gap(6).items_center().text_size(11).text_color(t.dim)
+    .when(Boolean(top), (el) => el.child(h_flex().gap(4).items_center().child(statusMark(t, top ?? {}, true)).when(live.length > 1, (el) => el.child(String(live.length)))))
+    .when(past > 0, (el) => el.child(h_flex().gap(3).items_center().child(svg("mods/workspace-chrome/clock.svg").size(11)).child(String(past))));
 }

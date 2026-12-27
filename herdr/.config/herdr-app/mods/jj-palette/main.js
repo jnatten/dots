@@ -79,7 +79,6 @@ function entries() {
     { group: CLAUDE, title: "Describe the agent", action: "jj-spaces.describe", icon: chrome("square-pen"), when: agent, detail: "The focused agent's description", words: "description note" },
     { group: CLAUDE, title: "Move the Claude session to another machine", action: "jj-spaces.move", icon: chrome("server"), when: agent && isClaude(agent), detail: "Its conversation, not its code", words: "remote transfer" },
     { group: CLAUDE, title: "Link a PR, issue or card to the agent", action: "jj-spaces.link", icon: PR, when: agent, words: "github trello figma links" },
-    { group: CLAUDE, title: "Link a PR, issue or card to the space", action: "jj-spaces.link-space", icon: PR, when: space, words: "github trello figma links" },
     agent && { group: CLAUDE, id: "pin", title: agent.pinned ? "Unpin the agent" : "Pin the agent to the top", action: { command: "terminal.pin", args: { terminal: agent.address, pinned: !agent.pinned } }, icon: chrome(agent.pinned ? "pin-off" : "pin") },
     { group: CLAUDE, title: "Next agent", action: "jj-tabs.agent-next", detail: "As the sidebar lists them" },
     { group: CLAUDE, title: "Previous agent", action: "jj-tabs.agent-prev", detail: "As the sidebar lists them" },

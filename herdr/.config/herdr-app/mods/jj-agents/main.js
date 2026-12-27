@@ -116,8 +116,8 @@ async function openUrl(url) {
 }
 
 // One icon per kind, in the state of the one most worth a look, with how many when
-// more than one; a click opens the link, or the space's link dialog when there are several.
-function kindBadges(urls, items, t, id, space) {
+// more than one; a click opens the link, or the agent's link dialog when there are several.
+function kindBadges(urls, items, t, id, a) {
   const dark = Boolean(settings()?.dark);
   const rank = (u) => (!GH[items[u]?.state] ? 4 : FINAL.has(items[u].state) ? 2 : 0) + (unreadOf(items[u]) ? 0 : 1);
   const fallback = { pr: GH.open.icon, issue: GH["issue-open"].icon, trello: GH["trello-open"].icon, figma: GH.figma.icon };
@@ -142,7 +142,7 @@ function kindBadges(urls, items, t, id, space) {
         .tooltip(g.map((u) => tipOf(u, items[u])).join("\n"))
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          if (g.length > 1) return openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: space } });
+          if (g.length > 1) return openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: a.space, agent: a.address } });
           const news = unreadOf(items[lead]);
           if (news) setShared("github.read.ask", [...(shared("github.read.ask") ?? []), { key: prKey(items[lead]), at: news.at }]);
           cx.spawn(async () => { await openUrl(lead); });
@@ -506,7 +506,7 @@ export default class Agents extends View {
         .id(`ag-text-${a.address}`)
         .when(tip.length > 0, el => el.tooltip(tip.join("\n")));
       const machineTag = div().text_size(10).text_color(t.dim).child(machine ?? "");
-      const prBadges = () => kindBadges(prs, gh.items ?? {}, t, `gh-${a.address}`, a.space);
+      const prBadges = () => kindBadges(prs, gh.items ?? {}, t, `gh-${a.address}`, a);
       const frame = h_flex()
         .id(`ag-${a.address}`)
         .px(8)

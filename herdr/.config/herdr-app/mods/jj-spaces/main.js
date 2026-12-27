@@ -6,13 +6,15 @@
 // a terminal glyph at the end says a command runs in it, or finished unseen (commands.js). Click to
 // switch, right-click for its menu, drag to reorder or onto a folder. Spaces put in Waiting (kept on
 // their machine, docs.js) go to a section of their own at the bottom, folded at first.
-// Then its GitHub PRs and issues: linked from its menu, its branch's PR, and
-// those its Claude sessions opened, each with the issues or PRs it's linked to
-// and the Trello cards in their descriptions. This copy asks GitHub and Trello
+// Its agents' GitHub PRs and issues are on their rows (agent-tree.js, or the agents list): those
+// linked by hand, their space's branch's PR, and those their Claude sessions opened, each with the
+// issues or PRs it's linked to and the Trello cards in their descriptions. A space's own row has
+// them while its agents are folded away, and its branch's PR when it has none. This copy asks GitHub and Trello
 // about all of them and shares what it learns as shared("github") for the agents
-// list, the link dialog and the spacing dialog's Links tab. Those linked by hand, to
-// the space or to one of its agents, live on its machine (docs.js), copied into
-// shared("github.links") and shared("github.agent-links").
+// list, the link dialog and the spacing dialog's Links tab. Those linked by hand to an agent
+// live on its machine (docs.js), copied into shared("github.agent-links"), and stay with its
+// Claude session (claude.js finds which one it runs): kept in jj-tasks when it ends, back when
+// it's resumed.
 // It also finds the GitHub repos in its folders (shared("board.repos")) and where they and
 // its spaces' repos are (shared("board.places")), and, once Trello is connected, the Trello
 // boards there are (shared("trello.boards")), for the board (ctrl-a t, board.js) and the
@@ -37,7 +39,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, terminals, agents, focused, props, nextCommand, run, openOverlay, closeOverlay, exec, hc, home, appHome, readTextFile, theme, shared, setShared, watchFolder, window, layout, notify } from "herdr";
 import { FINAL, branchName, expand, fetchGitHub, fetchUnread, githubRepo, isCard, isFigma, kinds, scanAgent, unknown } from "./github.js";
 import { OpError, fetchBoardList, fetchCards, linkSettings, refsOf } from "./trello.js";
-import { backfillHistory, canon, editLinks, edited, forgetHistory, setWaiting, split, updateHistory, updateLinks } from "./docs.js";
+import { backfillHistory, bindAgent, canon, editLinks, edited, forgetHistory, keptSessions, setWaiting, split, updateHistory, updateLinks } from "./docs.js";
+import { claudeInit, claudeSessionsDue, sessionIn } from "./claude.js";
 import { linkInit, linkRender } from "./links.js";
 import { MARK, applyChange, empty, folderOf, foldersOf, live, matchOf, merge, nextRank, ownPaths, pathsOn, tidy, tilde, updateFolders, writeChange } from "./folders.js";
 import { folderInit, folderRender } from "./folder-dialog.js";
@@ -165,7 +168,7 @@ function openExpose(scope = "all") {
   else openOverlay({ mod: "jj-spaces", kind: "dialog", frame: "none", width: 0.96, height: 0.94, props: { expose: true, scope } });
 }
 
-// The link dialog for a space, or for one of its agents.
+// The link dialog for one of a space's agents (else the one links.js picks).
 function openLinks(id, agent) {
   if (id) openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: id, ...(agent && { agent }) } });
 }
@@ -228,6 +231,9 @@ export default class Spaces extends View {
     this.boardsAt = 0;
     this.boardsAsked = this.connected;
     this.hoverRow = null; // the tree row hovered (fold.js), for its arrow
+    this.synced = new Set(); // machines ("" here) whose links were matched to their sessions once
+    this.bound = {}; // terminal -> the Claude session its links were last matched to
+    claudeInit(this);
     commandsInit(this);
     trackedInit(this);
     workspacesInit(this);
@@ -243,7 +249,7 @@ export default class Spaces extends View {
     cx.timer.every(250, (cx) => this.checkNew(cx));
     cx.spawn(async () => {
       for (;;) {
-        // "link": the focused agent's, else the space's; "link-space": the space's.
+        // "link": the focused agent's, else one of the shown space's (links.js picks it).
         const command = await nextCommand();
         if (command === "board") {
           const open = shared("board.open");
@@ -276,9 +282,9 @@ export default class Spaces extends View {
         }
         if (command === "fold-all") foldAll();
         if (command === "unfold-all") unfoldAll();
-        if (command !== "link" && command !== "link-space") continue;
+        if (command !== "link") continue;
         const space = focused()?.space ?? spaces().find((s) => s.active)?.id;
-        openLinks(space, command === "link" ? agents().find((a) => a.focused && a.space === space)?.address : null);
+        openLinks(space, agents().find((a) => a.focused && a.space === space)?.address);
       }
     });
   }
@@ -289,6 +295,7 @@ export default class Spaces extends View {
     const ps = panes();
     const due = this.due(now, sp, ps);
     if (due.size) this.refreshGit(due, cx);
+    claudeSessionsDue(this, now, cx);
     this.claudeDue(cx);
     this.githubDue(now, sp, ps, cx);
     this.unreadDue(now, cx);
@@ -390,10 +397,10 @@ export default class Spaces extends View {
     const asks = shared("board.link.ask") ?? [];
     if (!asks.length) return;
     const now = Date.now();
-    const live = terminals().filter((t) => t.state === "live" && (t.labels?.["claude.session"] || t.argv?.[0] === "claude"));
+    const live = terminals().filter((t) => t.state === "live" && (sessionIn(t) || t.argv?.[0] === "claude"));
     const left = asks.filter((a) => {
       const there = (c) => c && (c === a.cwd || c.startsWith(`${a.cwd}/`));
-      const t = live.find((t) => !a.known.includes(t.address) && (split(t.address)[0] ?? null) === (a.machine ?? null) && [t.labels?.["claude.cwd"], t.cwd].some(there));
+      const t = live.find((t) => !a.known.includes(t.address) && (split(t.address)[0] ?? null) === (a.machine ?? null) && [sessionIn(t)?.cwd, t.cwd].some(there));
       if (!t) return now - a.at < 30 * 60000;
       const kept = shared("github.agent-links") ?? {};
       const mine = kept[t.address] ?? [];
@@ -423,13 +430,14 @@ export default class Spaces extends View {
             const e = doc.sessions[a.id];
             if (!e?.links?.length) return doc;
             kept = e;
-            doc.sessions[a.id] = { ...e, links: [], off: [...new Set([...(e.off ?? []), ...e.links])] };
+            const { hand: _hand, hidden: _hidden, ...left } = e;
+            doc.sessions[a.id] = { ...left, links: [], off: [...new Set([...(e.off ?? []), ...e.links])] };
             return doc;
           });
           if (kept) await updateHistory(a.to, (doc) => {
             const was = doc.sessions[a.id];
             const { space: _s, terminal: _t, off: _o, ...rest } = kept;
-            doc.sessions[a.id] = { ...rest, ...(was ?? {}), links: [...new Set([...(was?.links ?? []), ...kept.links])], at: Math.floor(Date.now() / 1000) };
+            doc.sessions[a.id] = { ...rest, ...(was ?? {}), links: [...new Set([...(was?.links ?? []), ...kept.links])], ...(kept.hand && { hand: kept.hand }), ...(kept.hidden && { hidden: kept.hidden }), at: Math.floor(Date.now() / 1000) };
             return doc;
           });
         } catch {}
@@ -437,9 +445,9 @@ export default class Spaces extends View {
       });
     }
     const now = Date.now();
-    const live = terminals().filter((t) => t.state === "live" && t.labels?.["claude.session"]);
+    const live = terminals().filter((t) => sessionIn(t));
     const left = asks.filter((a) => {
-      const t = live.find((t) => t.labels["claude.session"] === a.id && (split(t.address)[0] ?? null) === (a.to ?? null));
+      const t = live.find((t) => sessionIn(t).sid === a.id && (split(t.address)[0] ?? null) === (a.to ?? null));
       if (!t) return now - a.at < 30 * 60000;
       if (a.links?.length) {
         const kept = shared("github.agent-links") ?? {};
@@ -447,7 +455,7 @@ export default class Spaces extends View {
         setShared("github.agent-links", { ...kept, [t.address]: [...new Set([...mine, ...a.links])] });
         editLinks({ agent: t.address }, (e) => ({ ...e, links: [...new Set([...e.links, ...a.links])] })).catch(() => null);
       }
-      if (a.desc && !t.labels["jj.description"]) hc(["label", t.address, `jj.description=${a.desc}`]).catch(() => null);
+      if (a.desc && !t.labels?.["jj.description"]) hc(["label", t.address, `jj.description=${a.desc}`]).catch(() => null);
       return false;
     });
     if (left.length !== asks.length) setShared("sessions.move.ask", left);
@@ -527,21 +535,26 @@ export default class Spaces extends View {
   }
 
   // This machine's live Claude sessions with links, into its jj-tasks: every link each
-  // has had, and where and what it is, newer when it gains one or hourly. Not while the
+  // has had, those by hand and hidden (`entries`, its jj-links agents) to give back when it's
+  // resumed, and where and what it is, newer when it gains one or hourly. Not while the
   // link dialog edits, so an unlink isn't put back. Its sessions as they now are.
-  async recordHistory(on, mine, before) {
+  async recordHistory(on, mine, before, entries) {
     const now = Math.floor(Date.now() / 1000);
     const as = agents();
     const direct = shared("github")?.shown?.direct ?? {};
     const rows = terminals()
-      .filter((t) => t.state === "live" && mine(t.address) && t.labels?.["claude.session"] && direct[t.address]?.length)
+      .filter((t) => mine(t.address) && sessionIn(t))
       .map((t) => {
         const a = as.find((a) => a.address === t.address);
+        const { sid, cwd } = sessionIn(t);
+        const e = entries[split(t.address)[1]];
+        const bound = e?.session === sid;
         return {
-          sid: t.labels["claude.session"],
-          links: direct[t.address],
-          cwd: t.labels["claude.cwd"] ?? "",
-          title: t.labels["jj.description"] || a?.title || t.title || a?.tab_name || "",
+          sid,
+          links: [...new Set([...(direct[t.address] ?? []), ...(bound ? e.links : [])])],
+          bound: bound ? { hand: e.links, ...(e.hidden?.length && { hidden: e.hidden }) } : null,
+          cwd,
+          title: t.labels?.["jj.description"] || a?.title || t.title || a?.tab_name || "",
           space: a ? split(a.space)[1] : "",
           spaceName: (a && this.names?.spaces[a.space]) || a?.space_name || "",
           terminal: split(t.address)[1],
@@ -549,12 +562,15 @@ export default class Spaces extends View {
       });
     const doc = await updateHistory(on, (doc) => {
       if (edited() !== before) return doc;
-      for (const { sid, ...r } of rows) {
+      for (const { sid, bound, ...r } of rows) {
         const was = doc.sessions[sid];
+        const keep = bound ?? { ...(was?.hand && { hand: was.hand }), ...(was?.hidden && { hidden: was.hidden }) };
+        if (!was && !r.links.length && !keep.hidden) continue;
         const links = [...new Set([...(was?.links ?? []), ...r.links])];
+        const same = canon([keep.hand ?? null, keep.hidden ?? null]) === canon([was?.hand ?? null, was?.hidden ?? null]);
         const off = (was?.off ?? []).filter((u) => !r.links.includes(u));
-        if (was && links.length === was.links.length && off.length === (was.off?.length ?? 0) && now - (was.at ?? 0) < 3600) continue;
-        doc.sessions[sid] = { ...r, links, ...(off.length && { off }), at: now };
+        if (was && same && links.length === was.links.length && off.length === (was.off?.length ?? 0) && now - (was.at ?? 0) < 3600) continue;
+        doc.sessions[sid] = { ...r, links, ...keep, ...(off.length && { off }), at: now };
       }
       return doc;
     });
@@ -735,11 +751,12 @@ export default class Spaces extends View {
   }
 
   // Hand-made links and Waiting marks from each machine's core into shared("github.links"),
-  // shared("github.hidden"), shared("github.agent-links") and shared("spaces.waiting"),
+  // shared("github.hidden"), shared("github.agent-links"), shared("github.agent-hidden") and shared("spaces.waiting"),
   // where the rows, the agents list and the dialog read them. A space or agent missing at two syncs in a row on a
   // machine whose layout is in loses its links there; the first time per machine, what
-  // this screen kept itself is moved in. Its live Claude sessions' links go in its
-  // jj-tasks, and every machine's sessions there into shared("tasks.sessions").
+  // this screen kept itself is moved in. Links once made to a space go to its agents, and an
+  // agent whose Claude session is another than last time gets that one's (bindAgent), once
+  // claude.js has asked the machine. Its live Claude sessions' links go in its jj-tasks, and every machine's sessions there into shared("tasks.sessions").
   linksDue(now, cx) {
     if (this.syncing || now - this.linksAt < (window().active ? 10000 : 60000)) return;
     this.syncing = true;
@@ -755,7 +772,7 @@ export default class Spaces extends View {
     const pass = async () => {
       const known = machines();
       const names = new Set(known.map((m) => m.name ?? null));
-      const cache = { "github.links": {}, "github.hidden": {}, "github.agent-links": {} };
+      const cache = { "github.links": {}, "github.hidden": {}, "github.agent-links": {}, "github.agent-hidden": {} };
       for (const [key, into] of Object.entries(cache))
         for (const [id, urls] of Object.entries(shared(key) ?? {})) if (urls?.length && names.has(machineOf(id))) into[id] = urls;
       let waiting = (shared("spaces.waiting") ?? []).filter((id) => names.has(machineOf(id)));
@@ -771,8 +788,14 @@ export default class Spaces extends View {
           agents: new Set(terminals().filter((t) => t.state === "live" && mine(t.address)).map((t) => split(t.address)[1])),
         };
         const move = !moved.has(on ?? "");
+        const asked = this.claudeAsked.has(on ?? "");
+        const running = new Map(asked ? terminals().filter((t) => mine(t.address) && sessionIn(t)).map((t) => [split(t.address)[1], sessionIn(t)]) : []);
+        const homed = new Map();
+        for (const a of agents()) if (mine(a.address) && !terminals().find((t) => t.address === a.address)?.parent) homed.set(split(a.space)[1], [...(homed.get(split(a.space)[1]) ?? []), split(a.address)[1]]);
+        let entries = {};
         mark(`links ${on ?? "local"}`);
         try {
+          const back = [...running].some(([bare, s]) => this.bound[full(bare)] !== s.sid) ? await keptSessions(on) : {};
           const doc = await updateLinks(on, (doc) => {
             if (move) {
               const ids = new Set([...Object.keys(cache["github.links"]), ...Object.keys(cache["github.hidden"])].filter(mine));
@@ -782,6 +805,14 @@ export default class Spaces extends View {
                 doc.spaces[bare] = { links: join("github.links", "links"), hidden: join("github.hidden", "hidden") };
               }
             }
+            for (const [bare, e] of Object.entries(doc.spaces)) {
+              if (!e.links?.length || !homed.has(bare)) continue;
+              for (const agent of homed.get(bare)) doc.agents[agent] = { ...doc.agents[agent], links: [...new Set([...(doc.agents[agent]?.links ?? []), ...e.links])] };
+              if (e.hidden?.length || e.waiting) doc.spaces[bare] = { ...e, links: [] };
+              else delete doc.spaces[bare];
+            }
+            const baseline = !this.synced.has(on ?? "") && !Object.values(doc.agents).some((e) => e.session);
+            for (const [bare, s] of running) doc.agents[bare] = bindAgent(doc.agents[bare], s, back, baseline);
             for (const kind of ["spaces", "agents"]) {
               for (const bare of Object.keys(doc[kind])) {
                 if (live[kind].has(bare)) continue;
@@ -797,7 +828,15 @@ export default class Spaces extends View {
             if (e.links?.length) cache["github.links"][full(bare)] = e.links;
             if (e.hidden?.length) cache["github.hidden"][full(bare)] = e.hidden;
           }
-          for (const [bare, e] of Object.entries(doc.agents)) if (e.links?.length) cache["github.agent-links"][full(bare)] = e.links;
+          for (const [bare, e] of Object.entries(doc.agents)) {
+            // Its Claude has ended, though its terminal hasn't: the session's, for when it's back.
+            if (e.session && asked && !running.has(bare)) continue;
+            if (e.links?.length) cache["github.agent-links"][full(bare)] = e.links;
+            if (e.hidden?.length) cache["github.agent-hidden"][full(bare)] = e.hidden;
+          }
+          entries = doc.agents;
+          for (const [bare, s] of running) this.bound[full(bare)] = s.sid;
+          if (asked) this.synced.add(on ?? "");
           waiting = [...waiting.filter((id) => !mine(id)), ...Object.entries(doc.spaces).filter(([, e]) => e.waiting).map(([bare]) => full(bare))];
           moved.add(on ?? "");
         } catch (e) {
@@ -805,7 +844,7 @@ export default class Spaces extends View {
         }
         mark(`history ${on ?? "local"}`);
         try {
-          const sessions = await this.recordHistory(on, mine, before);
+          const sessions = await this.recordHistory(on, mine, before, entries);
           for (const id of Object.keys(tasks)) if (mine(id)) delete tasks[id];
           for (const [sid, e] of Object.entries(sessions)) tasks[full(sid)] = { ...e, machine: on };
         } catch (e) {
@@ -844,7 +883,7 @@ export default class Spaces extends View {
   claudeDue(cx) {
     const seen = {};
     for (const t of terminals()) {
-      const sid = t.state === "live" && t.labels?.["claude.session"];
+      const sid = sessionIn(t)?.sid;
       if (!sid) continue;
       const working = t.status === "working";
       const was = this.claude[t.address];
@@ -978,6 +1017,7 @@ export default class Spaces extends View {
     const kept = shared("github.links") ?? {};
     const hidden = shared("github.hidden") ?? {};
     const agentKept = shared("github.agent-links") ?? {};
+    const agentHidden = shared("github.agent-hidden") ?? {};
     const branches = {};
     for (const s of sp) {
       const k = this.branchKey(s, ps);
@@ -988,9 +1028,9 @@ export default class Spaces extends View {
     const used = new Set(expand([...new Set(direct)], this.items).map((e) => e.url));
     for (const u of Object.keys(this.items)) if (!used.has(u)) delete this.items[u];
     for (const u of used) if (isFigma(u)) this.items[u] ??= unknown(u, Date.now());
-    // Each space's links: by hand on it and on its agents, then its branch's PR and its
-    // Claude sessions', less those hidden, then what they bring along; agents' the same
-    // with their space's own (by hand and its branch's), for the agents list.
+    // Each agent's links: by hand, then its Claude session's and its space's branch's PR, less
+    // those hidden, then what they bring along. A space's are its agents'; only one without
+    // agents has its own, its branch's PR.
     const cfg = linkSettings(shared("jj-links"));
     const mineOf = (own, auto, off) => [...new Set([...own, ...auto.filter((u) => u && !off.has(u))])];
     const shownOf = (own, auto, off) => {
@@ -998,27 +1038,26 @@ export default class Spaces extends View {
       return expand(mine, this.items, cfg).map((e) => e.url).filter((u) => mine.includes(u) || !off.has(u));
     };
     const as = agents();
-    const spaceDirect = {};
-    this.links = new Map(sp.map((s) => {
-      const mates = as.filter((a) => a.space === s.id);
-      const own = [...(kept[s.id] ?? []), ...mates.flatMap((a) => agentKept[a.address] ?? [])];
-      const auto = [branches[s.id], ...mates.flatMap((a) => this.agentLinks[a.address] ?? [])];
-      const off = new Set(hidden[s.id] ?? []);
-      const mine = mineOf(own, auto, off);
-      if (mine.length) spaceDirect[s.id] = mine;
-      return [s.id, shownOf(own, auto, off)];
-    }));
     const shownAgents = {};
     const unexpanded = {}; // terminal -> its links before what they bring along, for jj-tasks
     for (const a of as) {
       const own = [...(agentKept[a.address] ?? []), ...(kept[a.space] ?? [])];
       const auto = [...(this.agentLinks[a.address] ?? []), branches[a.space]];
-      const off = new Set(hidden[a.space] ?? []);
+      const off = new Set([...(hidden[a.space] ?? []), ...(agentHidden[a.address] ?? [])]);
       const urls = shownOf(own, auto, off);
       if (urls.length) shownAgents[a.address] = urls;
       const mine = mineOf(own, auto, off);
       if (mine.length) unexpanded[a.address] = mine;
     }
+    const spaceDirect = {};
+    this.links = new Map(sp.map((s) => {
+      const mates = as.filter((a) => a.space === s.id);
+      if (mates.length) return [s.id, [...new Set(mates.flatMap((a) => shownAgents[a.address] ?? []))]];
+      const off = new Set(hidden[s.id] ?? []);
+      const mine = mineOf(kept[s.id] ?? [], [branches[s.id]], off);
+      if (mine.length) spaceDirect[s.id] = mine;
+      return [s.id, shownOf(kept[s.id] ?? [], [branches[s.id]], off)];
+    }));
     this.cards = new Set([...this.links.values(), ...Object.values(shownAgents)].flat().filter(isCard));
     const unread = Object.fromEntries(Object.entries(this.unread).filter(([k, u]) => !(this.dismissed[k] >= u.at)));
     const spaceLinks = Object.fromEntries([...this.links].filter(([, urls]) => urls.length));
@@ -1513,6 +1552,8 @@ export default class Spaces extends View {
   row(r, t, tint, kids = 0, nest = null, inline = null) {
     const { w, i, g } = r;
     const key = `space:${w.id}`;
+    // Its agents show their links on their own rows: here only when they're folded away, or it has none.
+    const links = (kids > 0 && isFolded(key)) || !agents().some((a) => a.space === w.id) ? (this.links?.get(w.id) ?? []) : [];
     const arrow = kids > 0 && this.hoverRow === key;
     const name = this.nameOf(w);
     const on = w.active;
@@ -1588,7 +1629,7 @@ export default class Spaces extends View {
           .when(!inline, (el) => el.child(div().flex_shrink(1).min_w(48).when(pref("branch") !== "hidden", (el) => el.max_w(150)).truncate().text_color(t.foreground).child(name)))
           .child(inline ? inline.el.flex_1().min_w(0).ml(-6) : g ? this.gitTail(g, name, t) : div().flex_1())
           .when(kids > 0 && isFolded(key), (el) => el.child(foldCount(kids, t)))
-          .when(this.links?.get(w.id)?.length > 0, (el) => el.child(kinds(this.links.get(w.id), this.items, t, `gh-${w.id}`, () => openLinks(w.id))))
+          .when(links.length > 0, (el) => el.child(kinds(links, this.items, t, `gh-${w.id}`, () => openLinks(w.id))))
           .when(Boolean(r.cmd) && !inline?.term, (el) => el.child(commandMark(`cmd-${w.id}`, r.cmd, t))),
       );
   }

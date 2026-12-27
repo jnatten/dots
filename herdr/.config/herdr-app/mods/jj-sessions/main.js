@@ -19,7 +19,7 @@
 // answers each query (ask), its best message shown under the session's title (quote) and ranked
 // below the title and fields' matches by its kind (opening, prompts, replies, tool calls,
 // output). ⌃O shows or hides a pane beside the list with the selected result in context
-// (previewPane); jj-sessions' `preview` pref (the spacing dialog's Sidebar tab) says whether it
+// and what it's linked to (linkChips); jj-sessions' `preview` pref (the spacing dialog's Sidebar tab) says whether it
 // starts open. ⌃G puts every result in one list ranked against each other, an agent weighed up a
 // little (WEIGHT), and back in groups; its `results` pref says which it starts with. The overlay
 // has no frame of Herdr's: it draws its own card, wider with the pane. It opens with what the last
@@ -30,8 +30,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle, TextView } from "gpui-base";
 import { agents, terminals, spaces, panes, machines, theme, settings, shared, setShared, props, run, exec, hc, home, readTextFile, closeOverlay, openOverlay } from "herdr";
-import { base, ago, worktree, label, place, missing, resume, bring, facts, script } from "./sessions.js";
-import { GH, taskInit, taskRender } from "./tasks.js";
+import { base, ago, worktree, label, place, missing, resume, bring, facts, linksFor, script, sessionIn } from "./sessions.js";
+import { FALLBACK, GH, guess, openUrl, refOf, taskInit, taskRender } from "./tasks.js";
 import { moveInit, moveRender } from "./move.js";
 import { reviewInit, reviewRender } from "./review.js";
 import { peekInit, peekRender } from "./peek.js";
@@ -45,6 +45,8 @@ const NARROW = 640;
 const WIDE = 1180;
 const LIST_W = 540;
 const BODY = 520;
+// How many links the pane names.
+const CHIPS = 8;
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 // search.mjs' kinds of message, in its rank order: how a transcript-only match ranks among the
 // others' (score), and how the quote and the pane name who wrote it.
@@ -135,17 +137,17 @@ const memory = { open: null, history: {}, gone: {}, contexts: new Map() };
 const CONTEXTS = 200;
 
 // The Claude sessions running on every machine as far as is known without asking: the last
-// search's entry for an agent still running the same session, else its terminal's claude.session
-// and claude.cwd labels (jj-limits', this Mac's terminals only), else a stand-in holding its place
+// search's entry for an agent still running the same session, else what jj-spaces found its
+// terminal to run (sessionIn), else a stand-in holding its place
 // with its pane's folder and an id of "?<address>" until live() knows it; undefined with no agents
 // and nothing known yet.
 function known() {
   const ps = panes();
   const found = agents().filter(claude).map((a) => {
-    const labels = terminals().find((t) => t.address === a.address)?.labels ?? {};
     const was = memory.open?.get(a.address);
-    const id = labels["claude.session"] ?? was?.id ?? `?${a.address}`;
-    const cwd = labels["claude.cwd"] ?? ps.find((p) => p.pane === a.pane)?.cwd ?? "";
+    const s = sessionIn(terminals().find((t) => t.address === a.address));
+    const id = s?.sid ?? was?.id ?? `?${a.address}`;
+    const cwd = s?.cwd || (ps.find((p) => p.pane === a.pane)?.cwd ?? "");
     const base = was?.id === id ? was : { id, cwd, raw: a.title || "Claude", at: Math.floor((a.since ?? 0) / 1000) };
     return described({ ...base, address: a.address, pane: a.pane, tab: a.tab, space: a.space, machine: machineOf(a.address), status: a.status });
   });
@@ -734,19 +736,39 @@ export default class Sessions extends View {
       .child(card);
   }
 
+  // What a session or space is linked to, a chip each, a click opening it.
+  linkChips(t, urls) {
+    if (!urls.length) return [];
+    const items = shared("github")?.items ?? {};
+    const dark = Boolean(settings()?.dark);
+    return [h_flex().flex_wrap().gap_x(12).gap_y(4).pt(3).items_center().text_size(11.5).text_color(t.muted)
+      .children(urls.slice(0, CHIPS).map((url) => {
+        const it = items[url] ?? guess(url);
+        const state = GH[it.state];
+        return h_flex().id(`sp-link-${url}`).max_w(280).gap(5).items_center().cursor_pointer()
+          .hover((st) => st.text_color(t.foreground))
+          .tooltip([refOf(it), state?.label, it.list, it.title].filter(Boolean).join(" · "))
+          .on_click((_e, cx) => { cx.stop_propagation(); cx.spawn(async () => { await openUrl(url); }); })
+          .child(svg(state?.icon ?? FALLBACK[it.kind] ?? FALLBACK.pr).flex_none().size(12).text_color(state ? state.color[dark ? 1 : 0] : t.dim))
+          .child(div().min_w(0).truncate().child([refOf(it), it.title].filter(Boolean).join(" ")));
+      }))
+      .when(urls.length > CHIPS, (el) => el.child(div().flex_none().text_color(t.dim).child(`+${urls.length - CHIPS}`)))];
+  }
+
   // Beside the list: the selected session's found message between the prompt that led to it and
   // Claude's reply after it (search.mjs context), its words marked; with no message found, how
   // it opened and its latest prompt and reply. Another kind of result says what it is.
   previewPane(t, selected, height) {
     const pane = v_flex().flex_1().min_w(0).h(height).border_l_1().border_color(t.border);
     const s = selected?.s;
-    const head = (title, line) => v_flex().flex_none().px(14).py(10).gap(3).border_b_1().border_color(t.border)
+    const head = (title, line, urls = []) => v_flex().flex_none().px(14).py(10).gap(3).border_b_1().border_color(t.border)
       .child(div().truncate().text_size(14).font_semibold().text_color(t.foreground).child(title || ""))
-      .child(div().truncate().text_size(11.5).text_color(t.dim).child(line.filter(Boolean).join(" · ")));
+      .child(div().truncate().text_size(11.5).text_color(t.dim).child(line.filter(Boolean).join(" · ")))
+      .children(this.linkChips(t, urls));
     if (!s) return pane.child(div().p(14).text_color(t.dim).child("Nothing picked."));
     const where = `${s.machine ? `${s.machine} · ` : ""}${label(s.cwd ?? "")}`;
     if (selected.kind === "pr") return pane.child(head(s.title, [s.ref, GH[s.it.state]?.label, s.it.repo])).child(div().p(14).text_color(t.dim).child("↵ lists its spaces, agents and sessions; ⌃space previews it."));
-    if (selected.kind !== "open" && selected.kind !== "history") return pane.child(head(s.title, [s.where, where, s.program?.name, s.meta]));
+    if (selected.kind !== "open" && selected.kind !== "history") return pane.child(head(s.title, [s.where, where, s.program?.name, s.meta], selected.kind === "space" ? shared("github")?.shown?.links?.[s.id] ?? [] : []));
     const want = this.ctxWant;
     const ctx = want && memory.contexts.get(want.key);
     const fd = s.found;
@@ -768,7 +790,7 @@ export default class Sessions extends View {
         .child(text);
     };
     return pane
-      .child(head(s.title, line))
+      .child(head(s.title, line, linksFor(s)))
       .child(!ctx
         ? h_flex().p(14).gap(6).text_color(t.dim).child(div().frames(SPIN, 90)).child("Reading it…")
         : ctx.error && !ctx.rows.length

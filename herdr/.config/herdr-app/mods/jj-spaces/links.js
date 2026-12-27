@@ -1,14 +1,14 @@
-// The link dialog of a space, or of one of its agents: its GitHub PRs and issues, Trello
-// cards and Figma links, those linked by hand (a space's include its agents', an agent's its
-// space's) beside its branch's PR and its Claude sessions', then what those bring
+// The link dialog of an agent: its GitHub PRs and issues, Trello cards and Figma links, those
+// linked by hand beside its space's branch's PR and its Claude session's, then what those bring
 // along (a PR's issues, an issue's PRs, their Trello cards and Figma links: "via #12"), then its
 // repo's open PRs to link.
 // Typing filters both (a number picks that one; a URL or owner/repo#12 is looked up).
 // ^D (or the row's button) unlinks one linked by hand, and hides the others from the
-// space and its agents until ^D shows them again. ^L (or the pin) links one of the others
-// (its branch's PR, a Claude session's) by hand, which tracks a PR (tracked.js). Both are kept on the space's
-// machine (docs.js), so every screen shows the same.
-// A jj-spaces overlay with props { link: spaceId, agent?: terminalAddress }.
+// agent until ^D shows them again. ^L (or the pin) links one of the others
+// (its branch's PR, a Claude session's) by hand, which tracks a PR (tracked.js). Both are kept on the agent's
+// machine (docs.js), so every screen shows the same, and with its Claude session, for when it's resumed.
+// A jj-spaces overlay with props { link: spaceId, agent?: terminalAddress }: without an agent, the
+// space's focused one, else its first; a space without agents only shows its branch's PR.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
@@ -16,18 +16,25 @@ import { props, closeOverlay, theme, spaces, panes, agents, terminals, exec, sha
 import { badge, expand, githubRepo, openPrs, openUrl, resolve } from "./github.js";
 import { linkSettings } from "./trello.js";
 import { editLinks, forgetHistory, linksOf, split } from "./docs.js";
+import { describe, telling } from "./agent-parts.js";
+import { sessionIn } from "./claude.js";
 import { footer, lit, searchBar, sectionHead } from "./ui.js";
 
 const spaceOf = () => spaces().find((s) => s.id === props()?.link);
-const agentOf = () => agents().find((a) => a.address === props()?.agent);
-const nameOf = (a) => a.tab_name || a.title || a.address;
+function pickAgent(space) {
+  const mates = agents().filter((a) => a.space === space);
+  const top = mates.filter((a) => !terminals().find((t) => t.address === a.address)?.parent);
+  return (mates.find((a) => a.focused) ?? top[0] ?? mates[0])?.address ?? null;
+}
+const nameOf = (a) => describe(a, terminals().find((t) => t.address === a.address)?.labels) ?? telling(a) ?? (a.tab_name || a.address);
 const spaceName = (s) => shared("names")?.spaces?.[s.id] ?? s.name;
-const targetOf = () => (props()?.agent ? { agent: props().agent } : { space: props()?.link });
+const NO_AGENT = "No agent in this space to link it to: start one first.";
 const open = (url, cx) => cx.spawn(async () => { await openUrl(url); });
 
 export function linkInit(view, cx) {
   view.resolved = {}; // url -> item, until the sidebar has asked GitHub itself
   view.error = "";
+  view.agent = props()?.agent ?? pickAgent(props()?.link);
   view.busy = false;
   view.repo = undefined;
   view.open = undefined; // the repo's open PRs; null when there are none to list
@@ -72,9 +79,9 @@ export function linkInit(view, cx) {
 }
 
 // Where this screen keeps a space's or an agent's copy: { key: list } by its id.
-const keysOf = (target) => (target.agent ? { links: "github.agent-links" } : { links: "github.links", hidden: "github.hidden" });
+const keysOf = (target) => (target.agent ? { links: "github.agent-links", hidden: "github.agent-hidden" } : { links: "github.links", hidden: "github.hidden" });
 
-// A space's { links, hidden } or an agent's { links } into this screen's copy of them.
+// A space's or an agent's { links, hidden } into this screen's copy of them.
 function cache(target, entry) {
   const id = target.agent ?? target.space;
   for (const [field, key] of Object.entries(keysOf(target))) {
@@ -88,7 +95,8 @@ function cache(target, entry) {
 // Shows a change at once, then makes it on the space's machine.
 function save(view, target, change, cx) {
   const id = target.agent ?? target.space;
-  cache(target, change({ links: shared(keysOf(target).links)?.[id] ?? [], hidden: shared("github.hidden")?.[id] ?? [] }));
+  const keys = keysOf(target);
+  cache(target, change({ links: shared(keys.links)?.[id] ?? [], hidden: shared(keys.hidden)?.[id] ?? [] }));
   cx.spawn(async (cx) => {
     try {
       const doc = await editLinks(target, change);
@@ -104,15 +112,16 @@ const add = (list, url) => (list.includes(url) ? list : [...list, url]);
 const without = (list, url) => list.filter((u) => u !== url);
 
 function link(view, it, cx) {
-  if (!props()?.link) return;
+  if (!view.agent) return void (view.error = NO_AGENT);
   view.resolved[it.url] = it;
-  save(view, targetOf(), (e) => ({ ...e, links: add(e.links, it.url) }), cx);
+  save(view, { agent: view.agent }, (e) => ({ ...e, links: add(e.links, it.url) }), cx);
   view.input.set_value("");
 }
 
 function keep(view, r, cx) {
   if (!r || r.pr || r.owner) return;
-  save(view, targetOf(), (e) => ({ ...e, links: add(e.links, r.url) }), cx);
+  if (!view.agent) return void (view.error = NO_AGENT);
+  save(view, { agent: view.agent }, (e) => ({ ...e, links: add(e.links, r.url) }), cx);
 }
 
 // ↵: links the chosen open PR, opens the chosen linked one, or looks up what's typed.
@@ -137,15 +146,19 @@ function enter(view, cx) {
 }
 
 // Unlinks a row from the space or agent it was linked to by hand; hides or shows
-// again one from the branch or Claude, in the space. What's unlinked or hidden is
-// forgotten by the Claude sessions it was on too (jj-tasks).
+// again one from the branch or Claude, on the agent. What's unlinked or hidden is
+// forgotten by the Claude session it was on too (jj-tasks).
 function drop(view, id, r, cx) {
   if (!r || r.pr) return;
   if (r.owner) save(view, r.owner, (e) => ({ ...e, links: without(e.links, r.url) }), cx);
-  else save(view, { space: id }, (e) => ({ ...e, hidden: r.hidden ? without(e.hidden, r.url) : add(e.hidden, r.url) }), cx);
+  else {
+    const target = view.agent ? { agent: view.agent } : { space: id };
+    save(view, target, (e) => ({ ...e, hidden: r.hidden ? without(e.hidden, r.url) : add(e.hidden, r.url) }), cx);
+    if (view.agent && r.hidden && shared("github.hidden")?.[id]?.includes(r.url)) save(view, { space: id }, (e) => ({ ...e, hidden: without(e.hidden, r.url) }), cx);
+  }
   if (!r.owner && r.hidden) return;
-  const on = r.owner?.agent ? [r.owner.agent] : agents().filter((a) => a.space === id).map((a) => a.address);
-  const sids = terminals().filter((t) => on.includes(t.address)).map((t) => t.labels?.["claude.session"]).filter(Boolean);
+  const on = view.agent && !r.owner?.space ? [view.agent] : agents().filter((a) => a.space === id).map((a) => a.address);
+  const sids = terminals().filter((t) => on.includes(t.address)).map((t) => sessionIn(t)?.sid).filter(Boolean);
   if (sids.length) forgetHistory(split(id)[0], sids, r.url).catch(() => null);
 }
 
@@ -168,10 +181,10 @@ export function linkRender(view) {
   const t = theme();
   const s = spaceOf();
   const id = props()?.link;
-  const agent = props()?.agent ? agentOf() ?? { address: props().agent } : null;
+  const agent = view.agent ? agents().find((a) => a.address === view.agent) ?? { address: view.agent } : null;
   const gh = shared("github") ?? {};
   const items = { ...view.resolved, ...(gh.items ?? {}) };
-  const hidden = new Set(shared("github.hidden")?.[id] ?? []);
+  const hidden = new Set([...(shared("github.hidden")?.[id] ?? []), ...(shared("github.agent-hidden")?.[view.agent] ?? [])]);
   const text = view.input.value().trim();
   const wanted = filter(text);
   const linked = [];
@@ -181,18 +194,14 @@ export function linkRender(view) {
     seen.add(url);
     linked.push({ url, from, owner, hidden: !owner && hidden.has(url) });
   };
-  const handLinks = (a) => shared("github.agent-links")?.[a.address] ?? [];
   if (agent) {
-    for (const url of handLinks(agent)) push(url, "linked", { agent: agent.address });
+    for (const url of shared("github.agent-links")?.[agent.address] ?? []) push(url, "linked", { agent: agent.address });
     for (const url of gh.agents?.[agent.address] ?? []) push(url, "Claude session");
     for (const url of shared("github.links")?.[id] ?? []) push(url, "space", { space: id });
     push(gh.branches?.[id], "branch");
   } else {
-    const mates = agents().filter((a) => a.space === id);
     for (const url of shared("github.links")?.[id] ?? []) push(url, "linked", { space: id });
-    for (const a of mates) for (const url of handLinks(a)) push(url, nameOf(a), { agent: a.address });
     push(gh.branches?.[id], "branch");
-    for (const a of mates) for (const url of gh.agents?.[a.address] ?? []) push(url, `Claude · ${nameOf(a)}`);
   }
   const shown = linked.filter((r) => !r.hidden).map((r) => r.url);
   for (const e of expand(shown, items, linkSettings(shared("jj-links")))) if (e.via) push(e.url, `via ${via(items[e.via])}`);
@@ -221,9 +230,9 @@ export function linkRender(view) {
     .child(div().w(52).flex_none().child(badge(r.url, items, t, `link-badge-${r.url}`)))
     .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(items[r.url]?.title || r.url.replace(/^https:\/\/(github\.com\/)?/, "")))
     .child(div().flex_none().max_w(160).truncate().text_size(11).text_color(t.dim).child(r.hidden ? `hidden · ${r.from}` : r.from))
-    .when(!r.owner, (el) => el.child(div().id(`keep-${r.url}`).flex_none().p(2).rounded(4).text_color(t.dim)
+    .when(!r.owner && Boolean(agent), (el) => el.child(div().id(`keep-${r.url}`).flex_none().p(2).rounded(4).text_color(t.dim)
       .hover((el) => el.bg(t.selected).text_color(t.foreground))
-      .tooltip(`Link it to the ${agent ? "agent" : "space"} by hand`)
+      .tooltip("Link it to the agent by hand")
       .on_click((_e, cx) => { cx.stop_propagation(); keep(view, r, cx); })
       .child(svg("mods/workspace-chrome/pin.svg").size(12))))
     .child(div().id(`drop-${r.url}`).flex_none().p(2).rounded(4).text_color(t.dim)
@@ -252,7 +261,7 @@ export function linkRender(view) {
   const why = !text
     ? agent
       ? "Nothing linked to this agent yet. PRs its Claude session opens show up here too, with their issues, Trello cards and Figma links."
-      : "Nothing linked yet. Its branch's PR and PRs its Claude sessions open show up here too, with their issues, Trello cards and Figma links."
+      : "No agent here to link anything to, and its branch has no PR."
     : REFERENCE.test(text) ? "↵ looks it up."
     : /^#?\d+$/.test(text) ? `${text.replace(/^#?/, "#")} isn't here: ↵ looks it up on GitHub.`
     : "Nothing matches.";
@@ -260,7 +269,7 @@ export function linkRender(view) {
   const hint = view.busy ? "" : [
     view.rows.length > 1 ? "↑↓ choose" : "",
     selected?.pr ? "↵ link" : selected ? "↵ open" : text ? "↵ look up" : "",
-    selected && !selected.pr && !selected.owner ? "^L link" : "",
+    selected && !selected.pr && !selected.owner && agent ? "^L link" : "",
     selected && !selected.pr ? `^D ${verb(selected)}` : "",
     "esc close",
   ].filter(Boolean).join(" · ");

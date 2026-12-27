@@ -4,13 +4,15 @@
 // go by is this tree's. Drawn with jj-agents' own pieces (agent-parts.js, a copy of its parts.js).
 // Its Tabs pref puts a space's agents and terminals under a header per tab: always, or when
 // they're in more than one ("several"). A space, a tab header and an agent with sub-agents fold
-// (fold.js); a folded space's or tab's agents keep their place in the agent order.
+// (fold.js); a folded space's or tab's agents keep their place in the agent order. An agent's row
+// has its links' badges (shared("github").shown.agents, which jj-spaces' main.js finds).
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, focused, run, setAgentOrder, shared, setShared } from "herdr";
+import { agents, terminals, spaces, focused, openOverlay, run, setAgentOrder, shared, setShared } from "herdr";
 import { activity, clean, describe, duration, icon, machineIcon, menu, pref as agentPref, since, soft, statusMark, subRow, subTree, telling, trackChanges, treeLines, treeReach } from "./agent-parts.js";
 import { terminalRows } from "./commands.js";
+import { kinds } from "./github.js";
 import { foldArrow, foldCount, hoverOn, isFolded, toggleFold } from "./fold.js";
 
 // What every space's agents are drawn from, read once per render.
@@ -35,8 +37,18 @@ export function treeContext() {
     terms: new Map(all.map((k) => [k.address, k])),
     tabs: new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab])),
     shown: focused()?.agent,
+    links: shared("github")?.shown?.agents ?? {},
+    items: shared("github")?.items ?? {},
     order: [],
   };
+}
+
+// The badges of these agents' links; one with several opens the first agent's link dialog.
+function linkBadges(ctx, id, members, t) {
+  const urls = [...new Set(members.flatMap((a) => ctx?.links[a.address] ?? []))];
+  if (!urls.length) return [];
+  const a = members.find((a) => ctx.links[a.address]?.length);
+  return [kinds(urls, ctx.items, t, id, () => openOverlay({ mod: "jj-spaces", kind: "dialog", width: 560, height: 0.7, props: { link: a.space, agent: a.address } }))];
 }
 
 // The agent order (agent.next/prev, jj-tabs) as the tree shows it.
@@ -65,7 +77,7 @@ export function spaceRows(view, w, t, ctx, terms, now, tabs, tint, more = false)
     const last = i === groups.length - 1 && !more;
     const lead = [last ? "" : "│"];
     const shut = isFolded(`tab:${g.tab.id}`);
-    const head = tabRow(view, w, g.tab, last, t, tint, shut ? g.agents.length + g.terms.length : 0);
+    const head = tabRow(view, w, g.tab, last, t, tint, shut ? g.agents.length + g.terms.length : 0, shut ? linkBadges(ctx, `gh-tab-${g.tab.id}`, g.agents, t) : []);
     if (shut) {
       for (const a of g.agents) ctx?.order.push(a.address);
       return [head];
@@ -99,8 +111,9 @@ function linesFor(t, lines, height, tint, mid, arrow, reach = 0, down = false) {
 }
 
 // A tab's header in the tree: its name, else its automatic one (names.js), else "Tab 2"; brighter
-// when it's the space's shown tab; a click shows it. `hidden`: how many rows it folds away.
-function tabRow(view, w, tab, last, t, tint, hidden) {
+// when it's the space's shown tab; a click shows it. `hidden`: how many rows it folds away,
+// `badges` their links.
+function tabRow(view, w, tab, last, t, tint, hidden, badges) {
   const key = `tab:${tab.id}`;
   return h_flex()
     .id(`tree-tab-${tab.id}`)
@@ -121,7 +134,8 @@ function tabRow(view, w, tab, last, t, tint, hidden) {
     })
     .children(linesFor(t, [last ? "└" : "├"], 20, tint, 10, view.hoverRow === key ? foldArrow(key, tint ?? t.muted) : null))
     .child(div().flex_1().min_w(0).truncate().child(tab.named ? tab.name : (shared("names")?.tabs?.[tab.id] ?? `Tab ${tab.index}`)))
-    .when(hidden > 0, (el) => el.child(foldCount(hidden, t)));
+    .children(badges)
+    .when(hidden > 0, (el) => el.child(foldCount(hidden, t).ml(6)));
 }
 
 // Agents hanging off the space's avatar (or a tab's header, `lead` in); a click on an agent's icon
@@ -168,6 +182,7 @@ function agentRow(view, a, lines, subs, t, ctx, pl, tint, space = null) {
     .when(folded && subs.length > 0, (el) => el.child(div().id(`tree-fold-${a.address}`).flex_none().text_size(11).text_color(t.dim).cursor_pointer()
       .tooltip("Show sub-agents").on_click(toggle).child(`+${subs.length}`)))
     .when(Boolean(machine), (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
+    .children(linkBadges(ctx, `gh-${a.address}`, [a], t))
     .when(Boolean(act), (el) => el.child(act))
     .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(ctx.now - when))))
     .child(statusMark(t, a, true));

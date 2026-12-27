@@ -31,11 +31,20 @@ further that way, `window-go.sh` (in the main home) asks macOS for the on-screen
 window on that side, brings it to the front through System Events (macOS asks Herdr for
 that once) and walks its focus to the pane nearest the edge it came in by.
 
-Links added by hand in the link dialog (ctrl-a g for the focused agent, ctrl-a G for
-the space) and the Waiting mark (ctrl-a h) aren't in any file: they live in the
-`jj-links` herdr-core document on the machine each space and agent is on
-(`mods/jj-spaces/docs.js`), so every screen sees the same ones. An agent also has its
-space's own links (by hand and its branch's PR).
+Links belong to agents. Those added by hand in the link dialog (ctrl-a g for the focused agent, else
+one of the shown space's) and a space's Waiting mark (ctrl-a h) aren't in any file: they live in the
+`jj-links` herdr-core document on the machine each agent and space is on (`mods/jj-spaces/docs.js`),
+so every screen sees the same ones. An agent also has its space's branch's PR and the PRs its Claude
+session opened. Its badges are on its own row; a space's row has them only while its agents are
+folded away, or its branch's PR when it has no agent. What was once linked to a space goes to its agents.
+
+An agent's entry says which Claude session its links are for (`session`, `pid`), and `jj-tasks` keeps
+them by session (`hand`, `hidden`), so a session resumed anywhere on its machine gets them back
+(`bindAgent`): a /clear keeps the agent's links, another Claude in the same terminal starts without.
+A session from before `hand` was kept gets every link it had. Which session a terminal runs is
+`shared("claude.sessions")` (`mods/jj-spaces/claude.js`), read from Claude's `~/.claude/sessions` and
+matched by the process's `HC_TERMINAL_ID`: read it with `sessionIn` (a copy is in jj-sessions'
+`sessions.js`), not from the `claude.session` label, which only a Claude with the herdr-status mod sets.
 
 Which Claude sessions had which links outlives their terminals: the spaces sidebar keeps
 every link a running session has had in the `jj-tasks` herdr-core document on the machine
@@ -68,7 +77,7 @@ machine (`search.mjs query`, each word a prefix, a hit a message with every word
 message shows under its title with its words marked (`quote`), and the session ranks below the title
 and fields' matches by that message's kind, then its bm25. The overlay has no frame of Herdr's
 (`mod.json`'s `frame: "none"`, as wide as the widest card): it draws its own card, 640 px, or 1180 with
-the preview pane (⌃O) beside the list: the selected session's found message between the prompt that
+the preview pane (⌃O) beside the list, headed by what the session is linked to (`linksFor`): the selected session's found message between the prompt that
 led to it and Claude's reply after it (`search.mjs context`), or with nothing found its opening and
 latest prompt and reply. ⌃G puts every result in one list ranked against each other (`flat`): by the
 same match score, plus its kind's `WEIGHT` (an agent's 0.5, so it wins a match as good as another
@@ -84,7 +93,7 @@ pane's folder until `live()` knows its session (`known()`).
 
 The board (ctrl-a t, `mods/jj-spaces/board.js`, a jj-spaces overlay) shows every open PR in
 its repos and those involving you, their open issues, and a tab per Trello board, each item
-with how many sessions, PRs, issues and cards it's linked to. Its repos are those the sidebar
+with how many PRs, issues and cards it's linked to, its live agents' mark and, by a clock, how many ended sessions had it. Its repos are those the sidebar
 finds in its folders (`shared("board.repos")`) and those added in the spacing dialog's Board
 tab; the Trello boards there come from `shared("trello.boards")`, which the sidebar lists once
 Trello is connected. What's picked is `jj-board` in `jj-settings.json`. ↵ on an item opens the
@@ -115,7 +124,7 @@ scroll), packed into columns, each card into the shortest (`pack`). Herdr can't 
 size on a card is multiplied by that scale, and each card measures its own height (`memory.heights`, at
 scale 1) for the next layout. On it each agent (`treeContext()`) leads with its title, then its update, your
 last prompt and Claude's latest reply: `latest.mjs`, run on each machine when the exposé opens and every
-15 s for agents working or whose state changed, by the terminal's `claude.session` label or its foreground
+15 s for agents working or whose state changed, by its session (`sessionIn`) or its foreground
 pid (`hc get`, then `~/.claude/sessions/<pid>.json`). It copies `prompt()` and `SKIP` from jj-sessions'
 `peek.mjs`: change both. Then each of the space's links as the sidebar shows them
 (`shared("github").shown.links`, published for it): its row and status (a tracked PR's from `prs.info`),
@@ -240,8 +249,8 @@ the tree the elbow of a row straight under its space reaches on a level further 
 `jj-agents/parts.js`), so it sits in from the spaces' names as far as one under a tab's header, and an agent with sub-agents drops a line from it to theirs; the agents' own list draws it
 as Hidden.
 
-Tracked PRs (`mods/jj-spaces/tracked.js`) are the PRs something holds on purpose: an agent's or a
-space's hand link (the link dialog, `herdr-link.mjs`, a session the board or the review dialog
+Tracked PRs (`mods/jj-spaces/tracked.js`) are the PRs something holds on purpose: an agent's
+hand link (the link dialog, `herdr-link.mjs`, a session the board or the review dialog
 started, a move), a PR Claude recorded in its transcript, or `t` on the board; a branch's PR alone
 doesn't count until ^L (or its pin) in the link dialog links it by hand. They live in the `jj-prs` herdr-core document on every machine,
 `{ prs: { url: { on, at, by? } } }`, the newest `at` winning. Untracking (the sidebar row's ×, `t`

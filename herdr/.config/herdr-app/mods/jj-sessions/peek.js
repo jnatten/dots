@@ -9,9 +9,9 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
-import { props, closeOverlay, settings, shared, exec, run } from "herdr";
-import { ago, label, facts, keyOf, script } from "./sessions.js";
-import { GH } from "./tasks.js";
+import { props, closeOverlay, settings, shared, run } from "herdr";
+import { ago, label, facts, keyOf, linksFor, script } from "./sessions.js";
+import { GH, openUrl } from "./tasks.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -20,7 +20,7 @@ const LIST = 30;
 // What peek.mjs said, by session, for the next opening while the new one loads.
 const memory = {};
 
-const open = (url, cx) => url && cx.spawn(async () => { await exec("open", [url]).catch(() => null); });
+const open = (url, cx) => url && cx.spawn(async () => { await openUrl(url); });
 
 async function read(s) {
   const r = await script("peek.mjs", [s.id], s.machine ?? null);
@@ -139,7 +139,8 @@ function blockEl(view, b, on, t) {
 
 function header(view, s, data, t) {
   const dark = Boolean(settings()?.dark);
-  const more = facts(s, shared("github")?.items ?? {}, shared("tasks.sessions") ?? {});
+  const links = linksFor(s).map((url) => ({ url }));
+  const more = facts({ ...s, prs: [...links, ...(s.prs ?? [])] }, shared("github")?.items ?? {}, shared("tasks.sessions") ?? {});
   const shown = data ? data.turns.length : 0;
   const line = [
     s.machine,

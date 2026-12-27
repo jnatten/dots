@@ -1,5 +1,5 @@
 // Links a URL (a GitHub PR or issue, a Trello card) to the agent in this terminal, as
-// the link dialog does; Herdr shows it on the agent and on its space. Kept in
+// the link dialog does; Herdr shows it on the agent, and again when its session is resumed. Kept in
 // herdr-core's `jj-links` document on this machine (herdr/.config/herdr-app/mods/
 // jj-spaces/docs.js in dots). Outside Herdr it does nothing.
 import { execFileSync } from "node:child_process";
@@ -41,7 +41,7 @@ for (let tries = 1; ; tries++) {
     console.log(`Already linked to this agent (${labels.where ?? terminal}).`);
     break;
   }
-  doc.agents[terminal] = { links: [...links, url] };
+  doc.agents[terminal] = { ...doc.agents[terminal], links: [...links, url] };
   try {
     call("doc.set", { name: "jj-links", value: doc, version });
     console.log(`Linked ${url} to this agent (${labels.where ?? terminal}).`);
