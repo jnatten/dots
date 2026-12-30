@@ -1,15 +1,18 @@
 // The chat view: a pane's Claude session as a conversation, over its terminal (place.js), with an
-// input that types into that terminal. Every pane has a copy of this, which draws nothing unless the
+// input that types into that terminal, with a list of the session's commands after a slash (commands.js).
+// Every pane has a copy of this, which draws nothing unless the
 // pane runs Claude and shared("chat.on") is on (cmd-i, jj-tabs/chat.js). Claude runs in its terminal as
 // always; this draws its transcript (chat.mjs, by session.js) and, while it writes, the reply so far
 // (live.json, from the herdr-status Claude Code mod's chat.ts). A permission request shows as a card
-// with the terminal dialog's own options (ask.js); other questions bring up the terminal.
+// with the terminal dialog's own options (ask.js); other questions bring up the terminal, as does a
+// command that opens a screen there, until that closes.
 // How it looks is shared("jj-chat") (settings.js), from the sliders dialog's Chat tab.
 
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
-import { agents, appHome, exec, hc, home, props, readTextFile, run, shared, terminals, theme, watchFolder, window } from "herdr";
+import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState, VirtualListScrollHandle } from "gpui-base";
+import { agents, appHome, exec, hc, home, props, readTextFile, run, settings, shared, terminals, theme, watchFolder, window } from "herdr";
 import { askedCall, dialogIn, inTerminal, sameDialog } from "./ask.js";
+import { commandList, matching, promptBoxIn, typedCommand } from "./commands.js";
 import { area, frame, heightOf, hold, holdOf, isShown, keepSplits, look, paneOf, seen, terminalOf } from "./place.js";
 import { blockRow, blocksOf, bubble, callDetail, markdown } from "./rows.js";
 import { hcAs, localOf, machineOf, readChat, sessionIn, tilde } from "./session.js";
@@ -18,8 +21,6 @@ import { chatSettings } from "./settings.js";
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 const PAGE = 80; // blocks drawn, and as many more for each "Show earlier"
 const WAIT = 20000;
-// Commands that open a screen of their own in the terminal: it's brought up for them.
-const SCREENS = new Set("add-dir agents config context doctor export help hooks ide login mcp memory model output-style permissions plugin privacy-settings resume rewind sandbox settings skills stats status statusline tasks terminal-setup theme tui usage vim".split(" "));
 
 // What's known of each session, kept past a reload of the layout: { path, start, offset, items,
 // tools, results, live, sent, page, more, error, scroll, draft, folds, reader }.
@@ -32,6 +33,12 @@ async function dialogOpen() {
   return JSON.parse(r.stdout).overlays.length > 0;
 }
 
+// Whether Claude's prompt box is on a terminal's screen; null when that can't be read.
+async function hasPromptBox(address) {
+  const r = await hc(["read", address]).catch(() => null);
+  return r?.code === 0 ? promptBoxIn(r.stdout) : null;
+}
+
 let bound = false;
 
 export default class Chat extends View {
@@ -40,10 +47,15 @@ export default class Chat extends View {
     this.key = null;
     this.up = false;
     this.card = null;
-    this.input = TextareaState.new({ placeholder: "Message Claude", rows: 1 });
+    this.input = TextareaState.new({ placeholder: "Message Claude, or / for commands", rows: 1 });
     this.input.set_auto_grow(1, 12);
+    this.listed = VirtualListScrollHandle.new();
     this.input.on("change", (_e, cx) => {
-      if (this.key) Object.assign(this.of(this.key), { failed: "", draft: this.input.value() });
+      const text = this.input.value();
+      if (this.key) Object.assign(this.of(this.key), { failed: "", draft: text });
+      this.at = null;
+      if (typedCommand(text) === null) this.closed = false;
+      if (text.startsWith("/")) this.loadCommands(cx);
       cx.notify();
     });
     this.input.on("focus", () => { this.typing = true; });
@@ -51,12 +63,19 @@ export default class Chat extends View {
     this.input.on("submit", (e, cx) => { if (!e?.shift) this.send(cx); });
     if (!bound) {
       // The input's own bindings are deeper than this view's, so these name it.
-      for (const context of ["JjChat", "JjChat > Input"]) {
+      for (const context of ["JjChat", "JjChat > Input", "JjChatCommands > Input"]) {
         try {
           cx.bind_keys([
             { keystroke: "enter", action: "jj_chat_send", context },
             { keystroke: "shift-enter", action: "jj_chat_newline", context },
             { keystroke: "escape", action: "jj_chat_stop", context },
+            ...(context.startsWith("JjChatCommands") ? [
+              { keystroke: "up", action: "jj_chat_prev", context },
+              { keystroke: "ctrl-p", action: "jj_chat_prev", context },
+              { keystroke: "down", action: "jj_chat_next", context },
+              { keystroke: "ctrl-n", action: "jj_chat_next", context },
+              { keystroke: "tab", action: "jj_chat_complete", context },
+            ] : []),
           ]);
           bound = true;
         } catch {}
@@ -80,6 +99,7 @@ export default class Chat extends View {
     const how = holdOf(agent.address);
     if (!how) return false;
     if (how.asked) return agent.status === "blocked";
+    if (how.screen) return agent.status !== "blocked";
     return how.turn === undefined || agent.status !== "working" || t.turn === how.turn;
   }
 
@@ -94,7 +114,7 @@ export default class Chat extends View {
     const p = paneOf(now, props()?.pane);
     if (!p) return;
     const t = this.terminal(now);
-    if (!t && shared("chat.on")) this.endHold(now, terminalOf(now, p));
+    if (!t && shared("chat.on")) this.endHold(now, terminalOf(now, p), cx);
     const sid = t && sessionIn(t)?.sid;
     const key = sid ? `${machineOf(t.address) ?? ""}/${sid}` : null;
     const shown = Boolean(t) && isShown(now, p);
@@ -119,10 +139,87 @@ export default class Chat extends View {
     this.keepPlace(this.of(key), cx);
   }
 
-  endHold(now, address) {
+  endHold(now, address, cx) {
     const agent = address && holdOf(address) && now.agents.find((a) => a.address === address);
     const t = agent && now.terminals.find((x) => x.address === address);
-    if (t && !this.isHeld(agent, t)) hold(address, null);
+    if (!t) return;
+    if (!this.isHeld(agent, t)) return hold(address, null);
+    if (!holdOf(address).screen || this.peeking || Date.now() - (this.peeked ?? 0) < (this.backs ? 60 : 250)) return;
+    this.peeking = true;
+    cx.spawn(async () => {
+      const back = await hasPromptBox(address);
+      this.peeking = false;
+      this.peeked = Date.now();
+      this.backs = back ? (this.backs ?? 0) + 1 : 0;
+      if (this.backs < 2) return;
+      this.backs = 0;
+      if (holdOf(address)?.screen) hold(address, null);
+    });
+  }
+
+  // Brings up the terminal if a command sent opens a screen there, which one queued behind a reply does
+  // only after it. Done once the command is in the transcript, or 5 s after Claude had time for it. The
+  // prompt box has to be gone twice, as it also is for a moment when the screen is redrawn.
+  async showScreen(address, m, entry, cx) {
+    const sent = Date.now();
+    let free = sent;
+    let gone = 0;
+    while (m.sent.includes(entry) && Date.now() - free < 5000) {
+      const status = this.status(address);
+      if (status === "working" || status === "blocked") free = Date.now();
+      gone = status !== "blocked" && (await hasPromptBox(address)) === false ? gone + 1 : 0;
+      if (gone === 2) return hold(address, { screen: true });
+      await cx.sleep(gone || Date.now() - sent < 5000 ? 80 : 300);
+    }
+  }
+
+  // The session's commands, asked for again when a slash is typed and they're from a while ago.
+  loadCommands(cx) {
+    const m = this.key && this.of(this.key);
+    const t = m && this.terminal();
+    if (!t || m.asking || Date.now() - (m.askedAt ?? 0) < 10000) return;
+    m.asking = true;
+    cx.spawn(async (cx) => {
+      try {
+        const { commands } = await readChat({ commands: true, terminal: localOf(t.address), cwd: sessionIn(t)?.cwd }, machineOf(t.address));
+        // An MCP prompt with a space in its name can't be typed.
+        m.commands = commands.filter((c, i) => !/\s/.test(c.name.replace(/ \(MCP\)$/, "")) && commands.findIndex((x) => x.name === c.name) === i);
+        m.askedAt = Date.now();
+      } catch {}
+      m.asking = false;
+      cx.notify();
+    });
+  }
+
+  // The list over the input, while a command's name is being typed: { found, at }, `at` -1 when none
+  // is picked.
+  commandsNow() {
+    const typed = this.closed || !this.key ? null : typedCommand(this.input.value());
+    const all = typed !== null && this.of(this.key).commands;
+    if (!all) return null;
+    if (this.found?.all !== all || this.found.typed !== typed) this.found = { all, typed, list: matching(all, typed) };
+    const found = this.found.list;
+    return found.length ? { found, at: Math.min(this.at ?? (found[0].sure ? 0 : -1), found.length - 1) } : null;
+  }
+
+  moveTo(by, cx) {
+    const now = this.commandsNow();
+    if (!now) return;
+    this.at = (Math.max(now.at, by > 0 ? -1 : 0) + by + now.found.length) % now.found.length;
+    this.listed.scroll_to_item(this.at);
+    cx.notify();
+  }
+
+  complete(command, cx) {
+    const now = this.commandsNow();
+    const c = command ?? now?.found[Math.max(0, now.at)];
+    if (!c) return;
+    const text = `/${c.name} `;
+    this.input.set_value(text);
+    this.input.set_selected_range({ start: text.length, end: text.length });
+    this.of(this.key).draft = text;
+    this.input.focus();
+    cx.notify();
   }
 
   // Herdr gives the keyboard to the pane's terminal, also when a dialog over it closes: while the chat
@@ -317,7 +414,8 @@ export default class Chat extends View {
 
   send(cx) {
     const t = this.terminal();
-    const text = this.input.value().replace(/\s+$/, "");
+    const list = this.commandsNow();
+    const text = list && list.at >= 0 ? `/${list.found[list.at].name}` : this.input.value().replace(/\s+$/, "");
     if (!t || !this.key || !text.trim()) return;
     const m = this.of(this.key);
     // What's typed now would answer the request.
@@ -325,15 +423,14 @@ export default class Chat extends View {
       m.failed = "Answer Claude's request first.";
       return cx.notify();
     }
-    const command = text.trim().match(/^\/([\w:-]+)$/)?.[1];
     const entry = { text, at: Date.now(), queued: this.status(t.address) === "working", command: text.trim().startsWith("/") };
     m.sent.push(entry);
     this.input.set_value("");
     m.draft = "";
     m.stick = true;
     cx.notify();
-    if (command && SCREENS.has(command)) hold(t.address, { turn: t.turn });
     cx.spawn(async (cx) => {
+      const shown = entry.command && this.showScreen(t.address, m, entry, cx);
       let error;
       try {
         error = await hcAs(["send", t.address, "--", text]);
@@ -351,7 +448,7 @@ export default class Chat extends View {
         m.failed = "";
         // A command may leave no prompt in the transcript, so its bubble goes by itself.
         if (entry.command) {
-          await cx.sleep(4000);
+          await shown;
           m.sent = m.sent.filter((s) => s !== entry);
         }
       }
@@ -458,16 +555,25 @@ export default class Chat extends View {
     const l = term.labels ?? {};
     const facts = [l["claude.model"], l["claude.effort"], l["claude.context"] && `${Math.round(Number(l["claude.context"]))}% context`].filter(Boolean).join(" · ");
     const working = status === "working";
-    const typed = this.input.value().trim().length > 0;
+    const text = this.input.value();
+    const typed = text.trim().length > 0;
+    const running = text.match(/^\/(\S+)\s/)?.[1];
+    const hint = running && m?.commands?.find((c) => c.name === running);
+    const list = this.commandsNow();
     const button = (id, tip, bg, color, glyph, on) => div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(9).bg(bg).tooltip(tip).cursor_pointer().on_click(on).child(glyph(color));
-    return v_flex().id("composer").w_full().px(6).pt(6).pb(6).gap(4).on_click(() => this.input.focus()).rounded(16).border_1().border_color(t.input).bg(t.surface)
+    const box = v_flex().id("composer").w_full().px(6).pt(6).pb(6).gap(4).on_click(() => this.input.focus()).rounded(16).border_1().border_color(t.input).bg(t.surface)
       .on_drop((e, cx) => { this.input.replace(e.paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(" ") + " "); this.input.focus(); cx.notify(); })
       .child(div().w_full().px(10).pt(6).child(Textarea.new(this.input).w_full().text_size(cfg.size).text_color(t.foreground)))
       .child(h_flex().w_full().pl(10).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(m?.failed ? t.blocked : t.dim).child(m?.failed ? `Not sent. ${m.failed}` : facts))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(m?.failed ? t.blocked : t.dim).child(m?.failed ? `Not sent. ${m.failed}` : hint ? [hint.hint, hint.description.replace(/\s+/g, " ")].filter(Boolean).join(" · ") : facts))
         .when(working, (el) => el.child(button("stop", "Stop (esc)", t.hover, t.foreground, (c) => div().size(9).rounded(2).bg(c), (_e, cx) => this.stop(cx))))
         .when(!working || typed, (el) => el.child(button("send", working ? "Queue it (↵)" : "Send (↵)", typed ? t.accent : t.hover, typed ? t.accent_foreground : t.dim,
           (c) => div().text_size(15).font_semibold().text_color(c).child("↑"), (_e, cx) => this.send(cx)))));
+    return div().w_full().relative().when(Boolean(list), (el) => el.key_context("JjChatCommands"))
+      .child(box.on_size_change((size) => { this.boxed = size.height / (settings().zoom || 1); }))
+      .when(Boolean(list), (el) => el.child(commandList(list.found, list.at, t, {
+        bottom: (this.boxed ?? 90) + 6, height: Math.max(80, Math.min(330, (this.height ?? 400) - (this.boxed ?? 90) - 70)), scroll: this.listed, pick: (c, cx) => this.complete(c, cx),
+      })));
   }
 
   render() {
@@ -496,7 +602,14 @@ export default class Chat extends View {
       .on_mouse_down_out((e) => { if (e.bounds && e.position.x > e.bounds.x + e.bounds.width) this.pressed = Date.now(); })
       .on_action("jj_chat_send", (_e, cx) => this.send(cx))
       .on_action("jj_chat_newline", (_e, cx) => { this.input.replace("\n"); cx.notify(); })
-      .on_action("jj_chat_stop", (_e, cx) => this.stop(cx));
+      .on_action("jj_chat_prev", (_e, cx) => this.moveTo(-1, cx))
+      .on_action("jj_chat_next", (_e, cx) => this.moveTo(1, cx))
+      .on_action("jj_chat_complete", (_e, cx) => this.complete(null, cx))
+      .on_action("jj_chat_stop", (_e, cx) => {
+        if (!this.commandsNow()) return this.stop(cx);
+        this.closed = true;
+        cx.notify();
+      });
     const root = (...children) => div().relative().size_full().child(body.children(children));
 
     const working = status === "working";

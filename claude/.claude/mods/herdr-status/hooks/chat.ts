@@ -7,7 +7,7 @@ import type { EngineInterface, HookStream, TurnStepChunk, TurnStepResult } from 
 const FRESH = 15_000
 const EVERY = 150
 
-async function folder($: EngineInterface) {
+export async function folder($: EngineInterface) {
   const [home, cache, terminal] = await Promise.all([$.env.get('HOME'), $.env.get('XDG_CACHE_HOME'), $.env.get('HC_TERMINAL_ID')])
   return home && terminal ? `${cache || `${home}/.cache`}/herdr-chat/${terminal}` : undefined
 }

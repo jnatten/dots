@@ -5,6 +5,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { settings } from "herdr";
+import { ansiLines } from "./ansi.js";
 import { opensAs } from "./settings.js";
 
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -125,10 +126,56 @@ export function bubble(id, text, t, cfg, note) {
     .when(Boolean(note), (el) => el.child(div().pr(6).text_size(11).text_color(t.dim).child(note)));
 }
 
+// What a command drew on the terminal, its lines as they were: a narrow pane scrolls them sideways.
+// Everything is put at its column, as symbols the font lacks come from another with other widths. Those of
+// /context's grid are drawn as ones it has, or its two hundred squares would each be an element.
+const GRID = { "⛁": "■", "⛀": "▪", "⛶": "□", "⛝": "⊠" };
+const PIECES = /[\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff]|[^\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff]+/g;
+const cells = {};
+const parsed = {};
+
+// Its lines as pieces, each { text, color, bold, at }; `wide` is the line's length.
+function piecesOf(id, text, t) {
+  const was = parsed[id];
+  if (was?.text === text && was.theme === t.ansi1) return was.lines;
+  const lines = ansiLines(text.replace(/[⛁⛀⛶⛝]/g, (c) => GRID[c]), t).map((runs) => {
+    const pieces = [];
+    let wide = 0;
+    for (const { text, color, bold } of runs) {
+      for (const [piece] of text.matchAll(PIECES)) {
+        if (piece.trim()) pieces.push({ text: piece.replace(/ /g, "\u00a0"), color, bold, at: wide });
+        wide += piece.length;
+      }
+    }
+    return { pieces, wide };
+  });
+  parsed[id] = { text, theme: t.ansi1, lines };
+  return lines;
+}
+
+function screen(id, text, t, size) {
+  const h = Math.round(size * 1.5);
+  const cell = cells[size] ?? size * 0.6;
+  const line = ({ pieces, wide }) => div().relative().flex_none().h(h).w(wide * cell).children(pieces.map((p) => {
+    const el = div().absolute().top(0).left(p.at * cell).whitespace_nowrap().child(p.text);
+    if (p.color) el.text_color(p.color);
+    return p.bold ? el.font_bold() : el;
+  }));
+  return div().id(id).relative().w_full().px(12).py(10).rounded(8).bg(t.hover).overflow_x_scroll().font_family(mono()).text_size(size).line_height(`${h}px`).text_color(t.foreground)
+    .child(div().absolute().top(0).left(0).opacity(0).whitespace_nowrap().child("0".repeat(100)).on_size_change((s, cx) => {
+      const now = s.width / 100 / (settings()?.zoom || 1);
+      if (Math.abs(now - (cells[size] ?? 0)) < 0.01) return;
+      cells[size] = now;
+      cx.notify();
+    }))
+    .child(v_flex().items_start().children(piecesOf(id, text, t).map(line)));
+}
+
 export function blockRow(view, b, m, t, cfg, running) {
   if (b.k === "prompt") return div().w_full().pt(10).pb(4).child(bubble(`p-${b.id}`, b.text, t, cfg));
   if (b.k === "text") return div().w_full().px(8).py(3).child(markdown(`m-${b.id}`, b.text, t, cfg));
   if (b.k === "tools") return toolsRow(view, b, m, t, cfg, running);
+  if (b.k === "screen") return screen(`s-${b.id}`, b.text, t, cfg.size - 2.5);
   if (b.text.includes("\n")) return code(`n-${b.id}`, b.text, t, cfg.size - 2.5);
   return h_flex().w_full().py(4).gap(12).items_center().text_size(cfg.size - 2.5).text_color(t.dim)
     .child(div().flex_1().min_w(12).h(1).bg(t.border)).child(div().min_w(0).truncate().child(b.text)).child(div().flex_1().min_w(12).h(1).bg(t.border));

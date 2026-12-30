@@ -24,12 +24,15 @@ const PROMPTS = 6;
 const TEXT = 40_000;
 const OUTPUT = 6_000;
 const LINES = 400;
+const SCREEN = 24_000;
 const SKIP = /^(?:<(?:task-notification|local-command-stdout|local-command-stderr|local-command-caveat|bash-stdout|bash-stderr)[\s>]|\[Request interrupted)/;
 
 const cap = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 // A command's output keeps its end too, where the error usually is.
 const ends = (text, n) => (text.length > n ? `${text.slice(0, n / 3)}\n… ${text.length - n} characters …\n${text.slice(-(n * 2) / 3)}` : text);
 const plain = (text) => String(text ?? "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\s+$/, "");
+// A command's output as the terminal drew it, its colors kept.
+const colored = (text) => cap(String(text ?? "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-ln-z]/g, "").replace(/^\n+|\s+$/g, ""), SCREEN);
 const tag = (text, name) => text.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.trim() ?? null;
 const atOf = (r) => (Date.parse(r.timestamp ?? "") || 0) / 1000;
 
@@ -125,17 +128,28 @@ function parse(line) {
   }
 }
 
+// What a slash command printed.
+function printed(text, id, at) {
+  const said = tag(text, "local-command-stdout") || tag(text, "local-command-stderr");
+  if (!said || said === "(no content)") return [];
+  return /\x1b\[[0-9;]*m/.test(said) && said.includes("\n") ? [{ k: "screen", id, at, text: colored(said) }] : [{ k: "note", id, at, text: ends(plain(said), OUTPUT) }];
+}
+
 function itemsOf(r) {
   if (!r || r.isSidechain) return [];
   const at = atOf(r);
   const id = r.uuid ?? `${at}`;
   if (r.type === "system") {
     if (r.subtype === "compact_boundary") return [{ k: "note", id, at, text: "Conversation compacted" }];
-    const said = r.subtype === "local_command" && !r.isMeta ? tag(r.content ?? "", "local-command-stdout") : null;
-    return said ? [{ k: "note", id, at, text: ends(plain(said), OUTPUT) }] : [];
+    if (r.subtype !== "local_command" || r.isMeta) return [];
+    // The herdr-status mod names sessions with /rename: its output says so.
+    const ran = typed(r.content ?? "");
+    if (ran) return /^\/rename\b/.test(ran) ? [] : [{ k: "prompt", id, at, text: ran }];
+    return printed(r.content ?? "", id, at);
   }
   const text = prompt(r);
   if (text) return [{ k: "prompt", id, at, text }];
+  if (r.type === "user" && !r.isMeta && typeof r.message?.content === "string") return printed(r.message.content, id, at);
   const blocks = Array.isArray(r.message?.content) ? r.message.content : [];
   if (r.type === "user") {
     if (blocks.some((b) => b?.type === "text" && b.text?.startsWith("[Request interrupted"))) return [{ k: "note", id, at, text: "Interrupted" }];
@@ -202,10 +216,29 @@ function since(path, from) {
   return { offset, items: lines.flatMap((l) => itemsOf(parse(l.text))) };
 }
 
-// The folders of terminals nobody has looked at for a day.
+// What "/" offers in a terminal's session, from the herdr-status Claude Code mod (commands.ts). For a
+// Claude without it, the newest list another one here has, rather one in the same folder.
+function commandsFor(terminal, cwd) {
+  const list = (name) => {
+    try {
+      const path = join(LIVE, name, "commands.json");
+      return { ...JSON.parse(readFileSync(path, "utf8")), at: stamp(path) };
+    } catch {
+      return null;
+    }
+  };
+  const own = list(terminal);
+  if (own) return own.commands;
+  if (!stamp(LIVE)) return [];
+  const others = readdirSync(LIVE).map(list).filter(Boolean);
+  return others.sort((a, b) => (b.cwd === cwd) - (a.cwd === cwd) || b.at - a.at)[0]?.commands ?? [];
+}
+
+// The folders of terminals nobody has looked at for a day, or for a month where a session's commands are.
 function sweep() {
   for (const name of readdirSync(LIVE)) {
-    if (/^\w+$/.test(name) && Date.now() - (stamp(join(LIVE, name, "want")) || stamp(join(LIVE, name))) > 86_400_000) rmSync(join(LIVE, name), { recursive: true, force: true });
+    const days = stamp(join(LIVE, name, "commands.json")) ? 30 : 1;
+    if (/^\w+$/.test(name) && Date.now() - Math.max(stamp(join(LIVE, name, "want")), stamp(join(LIVE, name))) > days * 86_400_000) rmSync(join(LIVE, name), { recursive: true, force: true });
   }
 }
 
@@ -220,6 +253,7 @@ const stamp = (path) => {
 
 async function main() {
   const ask = JSON.parse(process.argv.at(-1));
+  if (ask.commands) return { commands: /^\w+$/.test(ask.terminal ?? "") ? commandsFor(ask.terminal, ask.cwd) : [] };
   if (!/^[\w-]+$/.test(ask.sid ?? "")) return { error: "No session." };
   const path = ask.path && basename(ask.path) === `${ask.sid}.jsonl` && stamp(ask.path) ? ask.path : find(ask.sid);
   // A session has no transcript until its first prompt.

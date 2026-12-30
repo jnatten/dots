@@ -204,8 +204,8 @@ its terminal, so chats and terminals sit beside each other in a tab: `mods/jj-ch
 over the pane's terminal. Claude still runs in that terminal; the chat draws its transcript and types into it.
 The switch is `shared("chat.on")`, for the whole window (`mods/jj-tabs/chat.js`, as a command reaches every
 copy of jj-chat). A pane's terminal comes up anyway for a question or a plan, and while `shared("chat.hold")`
-has its address: its chat's Terminal button (until cmd-i), a command with a screen of its own (`SCREENS` in
-`jj-chat/main.js`, until Claude's next turn), or a request the chat couldn't read.
+has its address: its chat's Terminal button (until cmd-i), a slash command's screen (until it closes), or a
+request the chat couldn't read.
 
 - **Place** (`place.js`): the chat is the panes' `header` in the layout, with no height, at the bottom, from
   where it draws up over the terminal; the pane's frame cuts it off. (At the top the terminal would be drawn
@@ -226,6 +226,11 @@ has its address: its chat's Terminal button (until cmd-i), a command with a scre
   terminal's own dialog, read off its screen (`ask.js`, `hc read`), and a click presses the option's number
   there after checking that the dialog is still the same.
 - **Sending** is `hc send` without `HC_TERMINAL_ID` (`hcAs`): with it `hc` marks the message as one from that agent.
+- **Slash commands** (`commands.js`): a "/" lists the session's commands and skills, from the herdr-status mod
+  (`commands.ts`, `commands.json` beside `live.json`; for a Claude without it, another one's list on that
+  machine). What one prints is in the transcript, colors and all: `ansi.js`, a copy of jj-workspace's. One that
+  opens a screen (/skills, /model) takes Claude's prompt box off the terminal's screen, which is how the chat
+  knows to bring the terminal up (`showScreen`) and, once the box is back, to return (`endHold`): no list of them.
 - **Settings** are the spacing dialog's Chat tab (`mods/jj-spacing/chat-tab.js`), `jj-chat` in
   `jj-settings.json`: what's open from the start, the column's width, the text size.
 

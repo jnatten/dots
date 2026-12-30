@@ -3,11 +3,12 @@
 // context use, id and folder as labels on its herdr-core terminal. It also keeps the session's
 // title saying what the session is about (title.ts), until the person renames it themselves,
 // and shows the model, context use, effort and folder among the footer's mode labels, beside the permission mode.
-// It also hands Herdr's chat view the reply being written (chat.ts).
+// It also hands Herdr's chat view the reply being written (chat.ts) and the slash commands (commands.ts).
 // Loaded in every session through CLAUDE_CODE_PLUGIN_DIRS in settings.json.
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import { relay } from './chat'
+import { describe, listCommands } from './commands'
 import { renamed, retitle } from './title'
 
 let interactive = false
@@ -92,8 +93,16 @@ export const register: Register = on => {
       limits = usage.rateLimits
       effort = await saved($)
       await sync($)
+      // MCP servers' prompts and claude.ai's skills come a little later.
+      for (const ms of [0, 5000, 20_000]) $.clock.after(ms, () => listCommands($))
     }
     return started
+  })
+
+  on('command.describe', async ($, e, next) => {
+    const shown = await next(e)
+    describe(e.command, shown)
+    return shown
   })
 
   on('session.measure', async ($, e, next) => {
@@ -135,6 +144,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (interactive && e.agentId === undefined && e.reason === 'answer') $.clock.after(0, () => retitle($))
+    if (interactive && e.agentId === undefined) $.clock.after(0, () => listCommands($))
     return done
   })
 
