@@ -20,7 +20,7 @@ export async function listCommands($: EngineInterface) {
     .filter(c => !described.get(c.name)?.isHidden && !c.name.startsWith('_'))
     .map(c => ({ name: c.name, description: c.description, source: c.source, plugin: c.plugin, hint: described.get(c.name)?.argumentHint }))
   const text = JSON.stringify({ cwd, commands })
-  if (text === written) return
+  if (`${dir}\n${text}` === written) return
   await $.fs.write(`${dir}/commands.json`, text)
-  written = text
+  written = `${dir}\n${text}`
 }

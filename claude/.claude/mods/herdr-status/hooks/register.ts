@@ -3,12 +3,14 @@
 // context use, id and folder as labels on its herdr-core terminal. It also keeps the session's
 // title saying what the session is about (title.ts), until the person renames it themselves,
 // and shows the model, context use, effort and folder among the footer's mode labels, beside the permission mode.
+// A session in the background finds the terminal it's shown in first (terminal.ts).
 // It also hands Herdr's chat view the reply being written (chat.ts) and the slash commands (commands.ts).
 // Loaded in every session through CLAUDE_CODE_PLUGIN_DIRS in settings.json.
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import { relay } from './chat'
 import { describe, listCommands } from './commands'
+import { findTerminal, movedOn, watchTerminal } from './terminal'
 import { renamed, retitle } from './title'
 
 let interactive = false
@@ -77,14 +79,15 @@ async function sync($: EngineInterface) {
     `claude.effort=${effort}`,
     `claude.cwd=${cwd}`,
   ]
-  const text = labels.join('\n')
-  if (text === labelled) return
+  const text = [terminal, ...labels].join('\n')
+  if (text === labelled || (await movedOn($))) return
   const { exitCode } = await $.process.run([`${home}/.local/bin/hc`, 'label', terminal, ...labels])
   if (exitCode === 0) labelled = text
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    await findTerminal($).catch(() => {})
     const started = await next(e)
     interactive = e.isInteractive
     if (interactive) {
@@ -95,8 +98,17 @@ export const register: Register = on => {
       await sync($)
       // MCP servers' prompts and claude.ai's skills come a little later.
       for (const ms of [0, 5000, 20_000]) $.clock.after(ms, () => listCommands($))
+      await watchTerminal($, async () => {
+        await sync($)
+        await listCommands($)
+      })
     }
     return started
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    if (interactive) await findTerminal($).catch(() => {})
+    return next(e)
   })
 
   on('command.describe', async ($, e, next) => {

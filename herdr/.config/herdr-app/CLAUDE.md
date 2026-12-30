@@ -44,8 +44,9 @@ them by session (`hand`, `hidden`), so a session resumed anywhere on its machine
 A session from before `hand` was kept gets every link it had. Which session a terminal runs is
 `shared("claude.sessions")` (`mods/jj-spaces/claude.js`), read from Claude's `~/.claude/sessions` and
 matched by the process's `HC_TERMINAL_ID`: read it with `sessionIn` (a copy is in jj-sessions'
-`sessions.js`), not from the `claude.session` label, which only a Claude with the herdr-status mod sets
-(and one in the background on the terminal its daemon was started from, whichever shows it).
+`sessions.js`), not from the `claude.session` label, which only a Claude with the herdr-status mod sets.
+One in the background is started with the `HC_TERMINAL_ID` of whichever terminal its daemon came from: that mod
+(`terminal.ts`) puts the one showing it there instead, none when none does, for its labels, hooks and commands.
 A session moved to the background (← in Claude) goes on as another one with a transcript of its own, which has
 the conversation since its last compaction: there the entry's `sid` is that one and `was` the one before, found
 through the job the terminal's Claude names (`parkedJobId`) or `claude attach` does. The `pid` stays the terminal's

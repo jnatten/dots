@@ -24,6 +24,9 @@ fields=$(jq -r '
 ' <<<"$input" 2>/dev/null) || exit 0
 { read -r event; read -r id; read -r background; read -r shells; read -r agents; } <<<"$fields"
 
+# A session in the background starts with another terminal's id (the herdr-status mod corrects it after this).
+[ "$event" = SessionStart ] && [ -n "${CLAUDE_JOB_DIR:-}" ] && exit 0
+
 case "$event" in
 SubagentStart) [ -n "$id" ] && : >"$run/agent.$id" ;;
 SubagentStop) rm -f "$run/agent.$id" ;;
