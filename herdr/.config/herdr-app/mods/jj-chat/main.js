@@ -342,7 +342,7 @@ export default class Chat extends View {
           }
           seen = now;
           try {
-            const ask = { sid, path: m.path, terminal };
+            const ask = { sid, was: sessionIn(t)?.was, path: m.path, terminal };
             if (m.offset !== null) Object.assign(ask, { from: m.offset }, busy && { wait: status === "working" ? WAIT : 2000, ...(on && { live: m.live?.stamp ?? 0 }) });
             else if (busy) ask.wait = 1000;
             const first = m.offset === null;
@@ -409,7 +409,7 @@ export default class Chat extends View {
     const sid = this.key.slice(this.key.indexOf("/") + 1);
     cx.spawn(async (cx) => {
       try {
-        const data = await readChat({ sid, path: m.path, before: m.start }, machineOf(t.address));
+        const data = await readChat({ sid, was: sessionIn(t)?.was, path: m.path, before: m.start }, machineOf(t.address));
         this.take(m, data, true);
         this.prepareImages(data, machineOf(t.address), cx);
         m.page += PAGE;

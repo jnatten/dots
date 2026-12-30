@@ -44,7 +44,12 @@ them by session (`hand`, `hidden`), so a session resumed anywhere on its machine
 A session from before `hand` was kept gets every link it had. Which session a terminal runs is
 `shared("claude.sessions")` (`mods/jj-spaces/claude.js`), read from Claude's `~/.claude/sessions` and
 matched by the process's `HC_TERMINAL_ID`: read it with `sessionIn` (a copy is in jj-sessions'
-`sessions.js`), not from the `claude.session` label, which only a Claude with the herdr-status mod sets.
+`sessions.js`), not from the `claude.session` label, which only a Claude with the herdr-status mod sets
+(and one in the background on the terminal its daemon was started from, whichever shows it).
+A session moved to the background (← in Claude) goes on as another one with a transcript of its own, which has
+the conversation since its last compaction: there the entry's `sid` is that one and `was` the one before, found
+through the job the terminal's Claude names (`parkedJobId`) or `claude attach` does. The `pid` stays the terminal's
+own, so its links go along. Another background session opened from Claude's list isn't told apart.
 
 Which Claude sessions had which links outlives their terminals: the spaces sidebar keeps
 every link a running session has had in the `jj-tasks` herdr-core document on the machine
@@ -217,7 +222,8 @@ request the chat couldn't read.
   after a click in the side panel or on the conversation's text.
 - **Reading:** `chat.mjs` runs on the session's machine and reads the transcript from its end back to a few
   prompts, then only what's added (`from`); while Claude works one call at a time waits there for more
-  (`wait`), so nothing polls. It keeps a copy of `prompt()`, `SKIP` and `what()` from jj-sessions' `peek.mjs`.
+  (`wait`), so nothing polls. A session just moved to the background has no transcript until something is said in
+  it: until then it reads the one before (`was`). It keeps a copy of `prompt()`, `SKIP` and `what()` from jj-sessions' `peek.mjs`.
 - **The reply being written** comes from the herdr-status Claude Code mod (`chat.ts` in
   `claude/.claude/mods/herdr-status`): `~/.cache/herdr-chat/<terminal>/live.json`, written only while the
   waiting `chat.mjs` keeps `want` beside it fresh. Not in `~/.cache/herdr-claude`, which jj-limits redraws on.

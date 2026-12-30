@@ -883,11 +883,11 @@ export default class Spaces extends View {
   claudeDue(cx) {
     const seen = {};
     for (const t of terminals()) {
-      const sid = sessionIn(t)?.sid;
+      const { sid, was: before } = sessionIn(t) ?? {};
       if (!sid) continue;
       const working = t.status === "working";
       const was = this.claude[t.address];
-      seen[t.address] = { sid, working };
+      seen[t.address] = { sid, before, working };
       if (!was || was.sid !== sid || (was.working && !working)) this.scanQueue.add(t.address);
     }
     this.claude = seen;
@@ -903,7 +903,7 @@ export default class Spaces extends View {
         const c = this.claude[address];
         if (!c) continue;
         try {
-          const urls = await scanAgent(c.sid, machineOf(address));
+          const urls = await scanAgent(c.sid, machineOf(address), c.before);
           if (urls.length) this.agentLinks[address] = urls;
           else delete this.agentLinks[address];
           for (const url of urls) this.stale.add(url);

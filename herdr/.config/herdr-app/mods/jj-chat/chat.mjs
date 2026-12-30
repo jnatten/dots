@@ -6,6 +6,8 @@
 //   { sid, path, before }              the piece ending at byte `before` ("Show earlier")
 //   { …, from, wait, terminal, live? } waits up to `wait` ms for more of it, or (with live) for the
 //                                      reply being written (live.json) to be newer than `live`
+// `was` with any of them is the session it goes on from (moved to the background), read while it has no
+// transcript of its own, which it gets once something is said in it.
 // `images` with any of them is the folder to write the images to, or true for LIVE/images: a prompt or
 // result then has `images`, { file, w, h } each.
 // Prints { path, start, offset, items, live } or { error }: items in order, { k: "prompt" | "text" |
@@ -17,7 +19,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const ROOT = join(homedir(), ".claude", "projects");
 const LIVE = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "herdr-chat");
@@ -323,12 +325,14 @@ async function main() {
   if (ask.commands) return { commands: /^\w+$/.test(ask.terminal ?? "") ? commandsFor(ask.terminal, ask.cwd) : [] };
   if (!/^[\w-]+$/.test(ask.sid ?? "")) return { error: "No session." };
   if (ask.images) imagesIn = typeof ask.images === "string" ? ask.images : join(LIVE, "images");
-  const path = ask.path && basename(ask.path) === `${ask.sid}.jsonl` && stamp(ask.path) ? ask.path : find(ask.sid);
+  const own = ask.path && basename(ask.path) === `${ask.sid}.jsonl` && stamp(ask.path) ? ask.path : find(ask.sid);
+  let path = own || (/^[\w-]+$/.test(ask.was ?? "") ? find(ask.was) : null);
   // A session has no transcript until its first prompt.
   if (!path) {
     if (ask.wait) await sleep(Math.min(ask.wait, 1000));
     return { path: null, start: 0, offset: 0, items: [], live: null };
   }
+  const next = own ? null : join(dirname(path), `${ask.sid}.jsonl`);
   const dir = ask.terminal && /^\w+$/.test(ask.terminal) ? join(LIVE, ask.terminal) : null;
   const livePath = dir && join(dir, "live.json");
   if (ask.wait) {
@@ -341,11 +345,14 @@ async function main() {
         writeFileSync(join(dir, "want"), "");
         sweep();
       }
-      if (statSync(path).size !== ask.from || (ask.live != null && livePath && stamp(livePath) > ask.live)) break;
+      if ((next && stamp(next)) || statSync(path).size !== ask.from || (ask.live != null && livePath && stamp(livePath) > ask.live)) break;
       await sleep(80);
     }
   }
-  const read = ask.before != null ? back(path, ask.before) : ask.from != null ? since(path, ask.from) : back(path, statSync(path).size);
+  if (next && stamp(next)) path = next;
+  const size = statSync(path).size;
+  const other = ask.from != null && ask.path && ask.path !== path;
+  const read = ask.before != null ? back(path, Math.min(ask.before, size)) : ask.from != null && !other ? since(path, ask.from) : { ...back(path, size), ...(other && { again: true }) };
   let live = null;
   if (livePath && ask.before == null) {
     try {

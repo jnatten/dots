@@ -155,21 +155,24 @@ function known() {
 }
 
 // The Claude sessions running on every machine: ~/.claude/sessions/<pid>.json there describes
-// the terminal's foreground process, or its child when a shell launched it; else the
-// terminal's claude.session and claude.cwd labels (the herdr-status mod's) do.
+// the terminal's foreground process, or its child when a shell launched it; else, or when that shows
+// a session in the background, sessionIn does, or the terminal's claude.session and claude.cwd labels
+// (the herdr-status mod's).
 async function live() {
   const found = await Promise.all(
     agents()
       .filter(claude)
       .map(async (a) => {
         const on = machineOf(a.address);
-        const labels = terminals().find((t) => t.address === a.address)?.labels ?? {};
+        const t = terminals().find((t) => t.address === a.address);
+        const labels = t?.labels ?? {};
         try {
           const pid = JSON.parse((await hc(["get", a.address, "--json"])).stdout).foreground?.pid;
           let s = pid ? await sessionOf(pid, on) : null;
           for (const kid of s || !pid ? [] : (await exec("pgrep", ["-P", String(pid)], { on })).stdout.split(/\s+/).filter(Boolean)) s ??= await sessionOf(kid, on);
-          const id = s?.sessionId ?? labels["claude.session"];
-          return id ? described({ address: a.address, pane: a.pane, tab: a.tab, space: a.space, machine: on, id, cwd: s?.cwd ?? labels["claude.cwd"] ?? "", raw: a.title || s?.name || "Claude", status: a.status, at: Math.floor((s?.updatedAt ?? s?.startedAt ?? 0) / 1000) }) : null;
+          const shown = !s || s.parkedJobId ? sessionIn(t) : null;
+          const id = shown?.sid ?? s?.sessionId ?? labels["claude.session"];
+          return id ? described({ address: a.address, pane: a.pane, tab: a.tab, space: a.space, machine: on, id, cwd: shown?.cwd ?? s?.cwd ?? labels["claude.cwd"] ?? "", raw: a.title || s?.name || "Claude", status: a.status, at: Math.floor((s?.updatedAt ?? s?.startedAt ?? 0) / 1000) }) : null;
         } catch {
           return null;
         }

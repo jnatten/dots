@@ -159,10 +159,10 @@ export function branchName(label) {
   return names.find((b) => b && b !== "?" && b !== "main" && b !== "master" && b !== "(detached)") ?? null;
 }
 
-// PR URLs Claude recorded in a session, first seen first.
-export async function scanAgent(sid, on) {
-  if (!/^[\w-]+$/.test(sid)) return [];
-  const r = await exec("sh", ["-c", `grep -hF '"type":"pr-link"' "$HOME"/.claude/projects/*/"$1".jsonl 2>/dev/null; true`, "sh", sid], { on });
+// PR URLs Claude recorded in a session and in the one it goes on from (`was`), first seen first.
+export async function scanAgent(sid, on, was) {
+  const sids = [was, sid].filter((s) => /^[\w-]+$/.test(s ?? ""));
+  const r = await exec("sh", ["-c", `for s; do grep -hF '"type":"pr-link"' "$HOME"/.claude/projects/*/"$s".jsonl 2>/dev/null; done; true`, "sh", ...sids], { on });
   const urls = [];
   for (const line of r.stdout.split("\n")) {
     try {
