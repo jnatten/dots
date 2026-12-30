@@ -19,6 +19,7 @@
 // shared("jj-agents").
 // Its Commands tab picks which programs and command lines don't count as a running command for the space and
 // tab marks (jj-spaces/commands.js), kept as shared("jj-commands") (commands-tab.js).
+// Its Chat tab picks how the chat view shows a session, kept as shared("jj-chat") (chat-tab.js).
 // What isn't in the layout is saved in jj-settings.json by jj-limits.
 
 import { View, div, svg } from "gpui-kit";
@@ -27,6 +28,7 @@ import { layout, theme, props, closeOverlay, appHome, readTextFile, writeTextFil
 import { keys, lit } from "./ui.js";
 import { boardTab, boardTabInit, boardKey } from "./board-tab.js";
 import { commandsTab, commandsTabInit, commandsKey } from "./commands-tab.js";
+import { chatTab, chatKey } from "./chat-tab.js";
 
 const DEFAULT = { gap: 6, radius: 8, padX: 14, padY: 12 };
 const ROWS = [
@@ -39,7 +41,7 @@ const STEP = 2;
 const BARS = [["always", "Shown"], ["hover", "On hover"], ["none", "Hidden"]];
 const HEADER = { content: { mod: "pane" }, height: 26, position: "top" };
 const HINTS = "jj-copy.hints";
-const TABS = [["spacing", "Spacing"], ["hints", "Hints"], ["links", "Links"], ["board", "Board"], ["sidebar", "Sidebar"], ["commands", "Commands"]];
+const TABS = [["spacing", "Spacing"], ["hints", "Hints"], ["links", "Links"], ["board", "Board"], ["sidebar", "Sidebar"], ["commands", "Commands"], ["chat", "Chat"]];
 
 // jj-spaces/trello.js's DEFAULTS.
 const LINKS = "jj-links";
@@ -119,9 +121,11 @@ function find(node, test) {
   return null;
 }
 
-// The tab block's pane frame, and the row around it whose padding is the margin.
+// The tab block's pane frame, and the row around it (and around the stack it shares with the chat
+// view) whose padding is the margin.
 const frameOf = (root) => find(root, (n) => n.content?.pane)?.content.pane ?? null;
-const areaOf = (root) => find(root, (n) => (n.children ?? []).some((c) => c.content?.pane));
+const holdsFrame = (n) => (n.children ?? []).some((c) => c.content?.pane || (c.type === "stack" && holdsFrame(c)));
+const areaOf = (root) => find(root, (n) => n.type !== "stack" && holdsFrame(n));
 
 function current(root = layout()) {
   const [padX, padY] = root?.terminal_padding ?? [DEFAULT.padX, DEFAULT.padY];
@@ -265,6 +269,7 @@ export default class Spacing extends View {
     }
     if (this.tab === "board") return boardKey(this, e);
     if (this.tab === "commands") return commandsKey(this, e);
+    if (this.tab === "chat") return chatKey(this, e);
     if (this.tab === "links") {
       const n = SWITCHES.length;
       if (up) this.link = (this.link + n - 1) % n;
@@ -461,7 +466,7 @@ export default class Spacing extends View {
 
   render() {
     const t = theme();
-    const view = this.tab === "hints" ? this.hints(t) : this.tab === "links" ? this.links(t) : this.tab === "board" ? boardTab(this, t) : this.tab === "sidebar" ? this.sidebar(t) : this.tab === "commands" ? commandsTab(this, t) : this.spacing(t);
+    const view = this.tab === "hints" ? this.hints(t) : this.tab === "links" ? this.links(t) : this.tab === "board" ? boardTab(this, t) : this.tab === "sidebar" ? this.sidebar(t) : this.tab === "commands" ? commandsTab(this, t) : this.tab === "chat" ? chatTab(this, t, segmented) : this.spacing(t);
     // Moving up shows what heads the picked row too (a section's name), as does wrapping to the first.
     if (this.reveal) {
       const child = (i) => view.rowAt?.[i] ?? i;

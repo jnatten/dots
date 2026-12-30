@@ -30,6 +30,7 @@ const DESCRIBE = {
   "jj-spaces.review": [CLAUDE, "Review a PR, branch or revision: /jj-review in a new worktree and space"],
   "jj-spaces.move": [CLAUDE, "Move the focused Claude session to another machine (its conversation, not its code)"],
   "jj-spaces.link": [CLAUDE, "Links of the focused agent: PRs, issues, Trello cards and Figma"],
+  "jj-tabs.chat": [CLAUDE, "Show Claude's tabs as a chat, or as terminals again"],
   "jj-tabs.agent-next": [CLAUDE, "Next agent, as the sidebar lists them"],
   "jj-tabs.agent-prev": [CLAUDE, "Previous agent"],
   "jj-tabs.waiting": [CLAUDE, "Show or hide the Waiting section"],

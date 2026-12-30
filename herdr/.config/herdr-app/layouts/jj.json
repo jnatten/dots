@@ -77,25 +77,39 @@
           "type": "row",
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "background": "background",
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "radius": 4,
-                  "gap": 0,
-                  "lone": true
+              "id": "main-stack",
+              "type": "stack",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "radius": 4,
+                      "gap": 0,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "chat",
+                  "type": "block",
+                  "content": {
+                    "mod": "jj-chat"
+                  }
                 }
-              }
+              ],
+              "active": "main"
             },
             {
               "id": "panel",

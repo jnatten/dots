@@ -126,7 +126,7 @@ scale 1) for the next layout. On it each agent (`treeContext()`) leads with its 
 last prompt and Claude's latest reply: `latest.mjs`, run on each machine when the exposé opens and every
 15 s for agents working or whose state changed, by its session (`sessionIn`) or its foreground
 pid (`hc get`, then `~/.claude/sessions/<pid>.json`). It copies `prompt()` and `SKIP` from jj-sessions'
-`peek.mjs`: change both. Then each of the space's links as the sidebar shows them
+`peek.mjs`, as does jj-chat's `chat.mjs`: change all. Then each of the space's links as the sidebar shows them
 (`shared("github").shown.links`, published for it): its row and status (a tracked PR's from `prs.info`),
 then what the Quick Look fetches of it (facts, labels, the description's start, its first image). The
 Quick Look and the exposé share what was fetched (`previewOf`/`loadPreview` in `preview-data.js`), kept for
@@ -198,6 +198,29 @@ dialog (`mods/jj-sessions/move.js`) maps its folder there through the sidebar fo
 through `hc exec -i`, closes it here (not mid-turn) and resumes it there. Code isn't moved. The
 spaces sidebar moves its jj-tasks entry and gives the new terminal the old one's hand links and
 description (`shared("sessions.move.ask")`). The tasks list's ⌘↵ (bring) is the same move to here.
+
+The chat view (cmd-i, ctrl-a i, `jj-tabs.chat`) shows Claude's tabs as a conversation instead of the
+terminal, for the whole window: `mods/jj-chat`, the other child of the layout's `main-stack`. Claude still
+runs in its terminal; the chat draws its transcript and types into it. `mods/jj-tabs/chat.js` picks which
+is up (jj-tabs is always shown): the chat while `shared("chat.on")` and the focused pane is a Claude agent
+(`chat.terminal`), so a split tab follows the focused pane, and in the chat opt+h/j/k/l step through the
+tab's panes (`pane.go` finds none while they're hidden). The terminal comes up anyway for a question or a
+plan, and while `chat.hold` names it: a command with a screen of its own was sent (`SCREENS` in
+`jj-chat/main.js`; cmd-i or Claude's next turn ends it), or a request the chat couldn't read.
+
+- **Reading:** `chat.mjs` runs on the session's machine and reads the transcript from its end back to a few
+  prompts, then only what's added (`from`); while Claude works one call at a time waits there for more
+  (`wait`), so nothing polls. It keeps a copy of `prompt()`, `SKIP` and `what()` from jj-sessions' `peek.mjs`.
+- **The reply being written** comes from the herdr-status Claude Code mod (`chat.ts` in
+  `claude/.claude/mods/herdr-status`): `~/.cache/herdr-chat/<terminal>/live.json`, written only while the
+  waiting `chat.mjs` keeps `want` beside it fresh. Not in `~/.cache/herdr-claude`, which jj-limits redraws on.
+  A Claude without that mod shows its replies a message at a time.
+- **Permission requests:** Claude Code keeps them from mods a person installs, so the card shows the
+  terminal's own dialog, read off its screen (`ask.js`, `hc read`), and a click presses the option's number
+  there after checking that the dialog is still the same.
+- **Sending** is `hc send` without `HC_TERMINAL_ID` (`hcAs`): with it `hc` marks the message as one from that agent.
+- **Settings** are the spacing dialog's Chat tab (`mods/jj-spacing/chat-tab.js`), `jj-chat` in
+  `jj-settings.json`: what's open from the start, the column's width, the text size.
 
 An agent's own description and whether it shows (its Description dialog, ctrl-a d) are
 the `jj.description` and `jj.description.mode` labels on its herdr-core terminal, so every

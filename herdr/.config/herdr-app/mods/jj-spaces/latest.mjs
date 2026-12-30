@@ -3,7 +3,7 @@
 // seconds. An entry is a session id, or pid:<n> for a terminal's foreground process: its
 // ~/.claude/sessions/<pid>.json, else a child's (a shell that launched Claude).
 // `node --input-type=module -e "$src" <entry>...`. prompt() and SKIP are a copy of
-// jj-sessions/peek.mjs's: change both.
+// jj-sessions/peek.mjs's, as are jj-chat/chat.mjs's: change all.
 
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";

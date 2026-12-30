@@ -3,9 +3,11 @@
 // context use, id and folder as labels on its herdr-core terminal. It also keeps the session's
 // title saying what the session is about (title.ts), until the person renames it themselves,
 // and shows the model, context use, effort and folder among the footer's mode labels, beside the permission mode.
+// It also hands Herdr's chat view the reply being written (chat.ts).
 // Loaded in every session through CLAUDE_CODE_PLUGIN_DIRS in settings.json.
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
+import { relay } from './chat'
 import { renamed, retitle } from './title'
 
 let interactive = false
@@ -142,6 +144,7 @@ export const register: Register = on => {
       effort = level
       $.clock.after(0, () => sync($))
     }
+    if (interactive && e.agentId === undefined) return yield* relay($, next(e))
     return yield* next(e)
   })
 }

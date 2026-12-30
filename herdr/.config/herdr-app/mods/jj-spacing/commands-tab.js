@@ -110,6 +110,6 @@ export function commandsTab(view, t) {
     gap: 2,
     reset: Object.keys(shared(KEY) ?? {}).length ? () => setShared(KEY, {}) : null,
     resetLabel: "Reset to defaults",
-    hint: view.editing === "add-program" ? "↵ add · esc close" : "↑↓ choose · space toggle · a add · tab spacing · esc close",
+    hint: view.editing === "add-program" ? "↵ add · esc close" : "↑↓ choose · space toggle · a add · tab chat · esc close",
   };
 }
