@@ -131,5 +131,5 @@ export function blockRow(view, b, m, t, cfg, running) {
   if (b.k === "tools") return toolsRow(view, b, m, t, cfg, running);
   if (b.text.includes("\n")) return code(`n-${b.id}`, b.text, t, cfg.size - 2.5);
   return h_flex().w_full().py(4).gap(12).items_center().text_size(cfg.size - 2.5).text_color(t.dim)
-    .child(div().flex_1().h(1).bg(t.border)).child(div().flex_none().max_w(Math.round(cfg.width * 0.8)).truncate().child(b.text)).child(div().flex_1().h(1).bg(t.border));
+    .child(div().flex_1().min_w(12).h(1).bg(t.border)).child(div().min_w(0).truncate().child(b.text)).child(div().flex_1().min_w(12).h(1).bg(t.border));
 }

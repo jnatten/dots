@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, focused, nextCommand, exec, home, notify } from "herdr";
-import { chatUp, paneBeside, syncChat, toggleChat } from "./chat.js";
+import { toggleChat } from "./chat.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -65,7 +65,6 @@ export default class Tabs extends View {
     this.hovered = null;
     this.scroll = ScrollHandle.new();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    cx.timer.every(60, () => syncChat(this));
     // Pane keys (keys.json "jj-tabs.<command>") act on the focused terminal through jj-panes and jj-copy.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -87,7 +86,7 @@ export default class Tabs extends View {
           continue;
         }
         if (command === "chat") {
-          toggleChat(this);
+          toggleChat();
           continue;
         }
         if (command === "waiting") {
@@ -124,10 +123,7 @@ export default class Tabs extends View {
   async goOrHop(direction, cx) {
     if (this.hopping) return;
     const before = focused()?.pane;
-    if (chatUp()) {
-      const pane = paneBeside(direction);
-      if (pane) return run("pane.focus", { pane });
-    } else run("pane.go", { direction });
+    run("pane.go", { direction });
     await cx.sleep(30);
     if (!before || focused()?.pane !== before) return;
     this.hopping = true;

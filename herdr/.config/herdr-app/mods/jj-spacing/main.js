@@ -40,6 +40,9 @@ const ROWS = [
 const STEP = 2;
 const BARS = [["always", "Shown"], ["hover", "On hover"], ["none", "Hidden"]];
 const HEADER = { content: { mod: "pane" }, height: 26, position: "top" };
+// With no title bars, the chat view has their place (jj-chat/place.js).
+const CHAT = { content: { mod: "jj-chat" }, height: 0, position: "bottom", reveal: "always" };
+const isChat = (header) => header?.content?.mod === "jj-chat";
 const HINTS = "jj-copy.hints";
 const TABS = [["spacing", "Spacing"], ["hints", "Hints"], ["links", "Links"], ["board", "Board"], ["sidebar", "Sidebar"], ["commands", "Commands"], ["chat", "Chat"]];
 
@@ -124,13 +127,14 @@ function find(node, test) {
 // The tab block's pane frame, and the row around it (and around the stack it shares with the chat
 // view) whose padding is the margin.
 const frameOf = (root) => find(root, (n) => n.content?.pane)?.content.pane ?? null;
-const holdsFrame = (n) => (n.children ?? []).some((c) => c.content?.pane || (c.type === "stack" && holdsFrame(c)));
-const areaOf = (root) => find(root, (n) => n.type !== "stack" && holdsFrame(n));
+// main-row is only there for the chat view's ruler beside the panes.
+const holdsFrame = (n) => (n.children ?? []).some((c) => c.content?.pane || (c.id === "main-row" && holdsFrame(c)));
+const areaOf = (root) => find(root, (n) => n.id !== "main-row" && holdsFrame(n));
 
 function current(root = layout()) {
   const [padX, padY] = root?.terminal_padding ?? [DEFAULT.padX, DEFAULT.padY];
   const header = frameOf(root)?.header;
-  return { gap: frameOf(root)?.gap ?? DEFAULT.gap, radius: frameOf(root)?.radius ?? DEFAULT.radius, padX, padY, bars: !header ? "none" : header.reveal === "hover" ? "hover" : "always" };
+  return { gap: frameOf(root)?.gap ?? DEFAULT.gap, radius: frameOf(root)?.radius ?? DEFAULT.radius, padX, padY, bars: !header || isChat(header) ? "none" : header.reveal === "hover" ? "hover" : "always" };
 }
 
 // Into the layout's own file, which Herdr picks up while keeping its clicks (sizes, hidden blocks,
@@ -167,11 +171,12 @@ function bars(root, mode) {
   const frame = frameOf(root);
   if (!frame) return;
   if (mode === "none") {
-    if (frame.header) setShared("jj-spacing.header", frame.header);
-    delete frame.header;
+    if (frame.header && !isChat(frame.header)) setShared("jj-spacing.header", frame.header);
+    if (find(root, (n) => n.id === "chat-ruler")) frame.header = { ...CHAT };
+    else delete frame.header;
     return;
   }
-  frame.header = { ...(frame.header ?? shared("jj-spacing.header") ?? HEADER), reveal: mode };
+  frame.header = { ...((isChat(frame.header) ? null : frame.header) ?? shared("jj-spacing.header") ?? HEADER), reveal: mode };
 }
 
 const isOn = (p) => shared(HINTS)?.[p.id] ?? p.on;
@@ -325,14 +330,14 @@ export default class Spacing extends View {
       .rounded(7)
       .when(this.at === ROWS.length, (el) => el.bg(lit(t)))
       .on_click((_e, cx) => { this.at = ROWS.length; cx.notify(); })
-      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child("Pane title bars"))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child("Pane title bars (no chat view with them)"))
       .child(segmented(t, "bars", BARS, values.bars, (mode) => { this.at = ROWS.length; edit((root) => bars(root, mode)); }));
-    const changed = ROWS.some((r) => values[r.key] !== DEFAULT[r.key]) || values.bars !== "always";
+    const changed = ROWS.some((r) => values[r.key] !== DEFAULT[r.key]) || values.bars !== "none";
     return {
       children: [...ROWS.map(row), titleBars],
       at: this.at,
       gap: 4,
-      reset: changed ? () => edit((root) => (spacing(root, DEFAULT), bars(root, "always"))) : null,
+      reset: changed ? () => edit((root) => (spacing(root, DEFAULT), bars(root, "none"))) : null,
       resetLabel: "Reset to defaults",
       hint: "↑↓ choose · ←→ change · tab hints · esc close",
     };

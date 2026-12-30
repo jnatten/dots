@@ -199,15 +199,22 @@ through `hc exec -i`, closes it here (not mid-turn) and resumes it there. Code i
 spaces sidebar moves its jj-tasks entry and gives the new terminal the old one's hand links and
 description (`shared("sessions.move.ask")`). The tasks list's ⌘↵ (bring) is the same move to here.
 
-The chat view (cmd-i, ctrl-a i, `jj-tabs.chat`) shows Claude's tabs as a conversation instead of the
-terminal, for the whole window: `mods/jj-chat`, the other child of the layout's `main-stack`. Claude still
-runs in its terminal; the chat draws its transcript and types into it. `mods/jj-tabs/chat.js` picks which
-is up (jj-tabs is always shown): the chat while `shared("chat.on")` and the focused pane is a Claude agent
-(`chat.terminal`), so a split tab follows the focused pane, and in the chat opt+h/j/k/l step through the
-tab's panes (`pane.go` finds none while they're hidden). The terminal comes up anyway for a question or a
-plan, and while `chat.hold` names it: a command with a screen of its own was sent (`SCREENS` in
-`jj-chat/main.js`; cmd-i or Claude's next turn ends it), or a request the chat couldn't read.
+The chat view (cmd-i, ctrl-a i, `jj-tabs.chat`) shows every pane with Claude as a conversation instead of
+its terminal, so chats and terminals sit beside each other in a tab: `mods/jj-chat`, a copy per pane, drawn
+over the pane's terminal. Claude still runs in that terminal; the chat draws its transcript and types into it.
+The switch is `shared("chat.on")`, for the whole window (`mods/jj-tabs/chat.js`, as a command reaches every
+copy of jj-chat). A pane's terminal comes up anyway for a question or a plan, and while `shared("chat.hold")`
+has its address: its chat's Terminal button (until cmd-i), a command with a screen of its own (`SCREENS` in
+`jj-chat/main.js`, until Claude's next turn), or a request the chat couldn't read.
 
+- **Place** (`place.js`): the chat is the panes' `header` in the layout, with no height, at the bottom, from
+  where it draws up over the terminal; the pane's frame cuts it off. (At the top the terminal would be drawn
+  over it, and Herdr has one header per pane, so there's no chat with the sliders' pane title bars.) Its height
+  is worked out from the tab area's, which the layout's `chat-ruler` measures (jj-chat with no width, beside
+  the panes in `main-row`), and the splits in Herdr's `herdr-app` core document.
+- **Keyboard** (`keepKeyboard`): Herdr gives it to the pane's terminal, also when a dialog closes, so the chat
+  takes it from there while it covers the terminal: not while `herdr-app status` lists an open overlay, nor
+  after a click in the side panel or on the conversation's text.
 - **Reading:** `chat.mjs` runs on the session's machine and reads the transcript from its end back to a few
   prompts, then only what's added (`from`); while Claude works one call at a time waits there for more
   (`wait`), so nothing polls. It keeps a copy of `prompt()`, `SKIP` and `what()` from jj-sessions' `peek.mjs`.

@@ -81,7 +81,7 @@ function entries() {
     { group: CLAUDE, title: "Move the Claude session to another machine", action: "jj-spaces.move", icon: chrome("server"), when: agent && isClaude(agent), detail: "Its conversation, not its code", words: "remote transfer" },
     { group: CLAUDE, title: "Link a PR, issue or card to the agent", action: "jj-spaces.link", icon: PR, when: agent, words: "github trello figma links" },
     agent && { group: CLAUDE, id: "pin", title: agent.pinned ? "Unpin the agent" : "Pin the agent to the top", action: { command: "terminal.pin", args: { terminal: agent.address, pinned: !agent.pinned } }, icon: chrome(agent.pinned ? "pin-off" : "pin") },
-    { group: CLAUDE, title: shared("chat.on") ? "Show Claude's tabs as terminals" : "Show Claude's tabs as a chat", action: "jj-tabs.chat", icon: chrome("square-pen"), detail: "A conversation in place of the terminal", words: "chat view conversation desktop terminal" },
+    { group: CLAUDE, title: shared("chat.on") ? "Show Claude's panes as terminals" : "Show Claude's panes as chats", action: "jj-tabs.chat", icon: chrome("square-pen"), detail: "A conversation in place of the terminal", words: "chat view conversation desktop terminal" },
     { group: CLAUDE, title: "Next agent", action: "jj-tabs.agent-next", detail: "As the sidebar lists them" },
     { group: CLAUDE, title: "Previous agent", action: "jj-tabs.agent-prev", detail: "As the sidebar lists them" },
     { group: CLAUDE, title: shared("waiting.open") ? "Hide the Waiting section" : "Show the Waiting section", action: "jj-tabs.waiting", icon: chrome("clock") },

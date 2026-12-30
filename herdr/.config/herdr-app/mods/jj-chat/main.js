@@ -1,15 +1,16 @@
-// The chat view: the Claude session in the shown tab as a conversation, in place of its terminal
-// (the layout's main-stack), with an input that types into that terminal. Claude runs there as
+// The chat view: a pane's Claude session as a conversation, over its terminal (place.js), with an
+// input that types into that terminal. Every pane has a copy of this, which draws nothing unless the
+// pane runs Claude and shared("chat.on") is on (cmd-i, jj-tabs/chat.js). Claude runs in its terminal as
 // always; this draws its transcript (chat.mjs, by session.js) and, while it writes, the reply so far
-// (live.json, from the herdr-status Claude Code mod's chat.ts). jj-tabs/chat.js switches between the
-// two and says whose session it is, shared("chat.terminal"). A permission request shows as a card
+// (live.json, from the herdr-status Claude Code mod's chat.ts). A permission request shows as a card
 // with the terminal dialog's own options (ask.js); other questions bring up the terminal.
 // How it looks is shared("jj-chat") (settings.js), from the sliders dialog's Chat tab.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
-import { agents, focused, hc, home, layout, nextCommand, panes, readTextFile, run, setShared, shared, terminals, theme, watchFolder, window } from "herdr";
+import { agents, appHome, exec, hc, home, props, readTextFile, run, shared, terminals, theme, watchFolder, window } from "herdr";
 import { askedCall, dialogIn, inTerminal, sameDialog } from "./ask.js";
+import { area, frame, heightOf, hold, holdOf, isShown, keepSplits, look, paneOf, seen, terminalOf } from "./place.js";
 import { blockRow, blocksOf, bubble, callDetail, markdown } from "./rows.js";
 import { hcAs, localOf, machineOf, readChat, sessionIn, tilde } from "./session.js";
 import { chatSettings } from "./settings.js";
@@ -21,35 +22,28 @@ const WAIT = 20000;
 const SCREENS = new Set("add-dir agents config context doctor export help hooks ide login mcp memory model output-style permissions plugin privacy-settings resume rewind sandbox settings skills stats status statusline tasks terminal-setup theme tui usage vim".split(" "));
 
 // What's known of each session, kept past a reload of the layout: { path, start, offset, items,
-// tools, results, live, sent, page, more, error, scroll, draft }.
+// tools, results, live, sent, page, more, error, scroll, draft, folds, reader }.
 const memory = {};
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
+const isClaude = (a) => a?.app === "claude-code" || a?.program?.key === "claude";
 
-const isUp = () => {
-  const stack = find(layout(), "main-stack");
-  return !stack || stack.active === "chat";
-};
+async function dialogOpen() {
+  const r = await exec("sh", ["-c", 'PATH="$HOME/.local/bin:$PATH"; HERDR_APP_HOME="$1" exec herdr-app status', "sh", appHome()], { timeout: 5000 });
+  return JSON.parse(r.stdout).overlays.length > 0;
+}
 
 let bound = false;
 
 export default class Chat extends View {
   init(_props, cx) {
+    if (props()?.ruler) return;
     this.key = null;
     this.up = false;
-    this.folds = {};
     this.card = null;
     this.input = TextareaState.new({ placeholder: "Message Claude", rows: 1 });
     this.input.set_auto_grow(1, 12);
     this.input.on("change", (_e, cx) => {
-      if (this.key) this.of(this.key).failed = "";
+      if (this.key) Object.assign(this.of(this.key), { failed: "", draft: this.input.value() });
       cx.notify();
     });
     this.input.on("focus", () => { this.typing = true; });
@@ -69,63 +63,112 @@ export default class Chat extends View {
       }
     }
     cx.timer.every(60, (cx) => this.tick(cx));
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const command = await nextCommand();
-        if (command === "focus") this.input.focus();
-        if (command === "stop") this.stop(cx);
-        cx.notify();
-      }
-    });
   }
 
-  terminal() {
-    const address = shared("chat.terminal");
-    return terminals().find((t) => t.address === address && t.state === "live") ?? null;
+  // The pane's Claude, while it shows as a chat: null when its terminal does.
+  terminal(now = look()) {
+    const p = shared("chat.on") ? paneOf(now, props()?.pane) : null;
+    const address = p && terminalOf(now, p);
+    const agent = address && now.agents.find((a) => a.address === address);
+    if (!isClaude(agent)) return null;
+    const t = now.terminals.find((x) => x.address === address && x.state === "live");
+    if (!t || (agent.status === "blocked" && (t.report?.kind === "question" || inTerminal(t.report?.msg)))) return null;
+    return this.isHeld(agent, t) ? null : t;
   }
 
-  status(address) {
-    return agents().find((a) => a.address === address)?.status ?? null;
+  isHeld(agent, t) {
+    const how = holdOf(agent.address);
+    if (!how) return false;
+    if (how.asked) return agent.status === "blocked";
+    return how.turn === undefined || agent.status !== "working" || t.turn === how.turn;
   }
 
-  // Follows what's shown: another session, the chat coming up or going away, a permission request.
+  status(address, now) {
+    return (now?.agents ?? agents()).find((a) => a.address === address)?.status ?? null;
+  }
+
+  // Follows what the pane shows: the chat coming up or going away, another session, a request.
   tick(cx) {
-    const t = this.terminal();
+    if (!shared("chat.on") && !this.key && !this.mine) return;
+    const now = seen();
+    const p = paneOf(now, props()?.pane);
+    if (!p) return;
+    const t = this.terminal(now);
+    if (!t && shared("chat.on")) this.endHold(now, terminalOf(now, p));
     const sid = t && sessionIn(t)?.sid;
     const key = sid ? `${machineOf(t.address) ?? ""}/${sid}` : null;
-    const up = isUp() && window()?.visible !== false;
-    const shown = isUp();
+    const shown = Boolean(t) && isShown(now, p);
     if (key !== this.key) {
-      if (this.key && memory[this.key]) memory[this.key].draft = this.input.value();
       this.key = key;
       this.card = null;
       if (key) this.input.set_value(this.of(key).draft);
-      this.focusNext = shown;
       cx.notify();
     }
-    if (shown !== this.shown) {
-      this.shown = shown;
-      if (shown) this.focusNext = true;
-      else if (this.typing) {
-        const pane = focused()?.pane;
-        if (pane) run("pane.focus", { pane });
-        else this.input.blur();
+    this.keepKeyboard(p, shown, cx);
+    this.up = shown && window()?.visible !== false;
+    if (!this.up) return;
+    keepSplits(now, this, p, t.rows);
+    const height = heightOf(now, p);
+    if (height !== null && height !== this.height) {
+      this.height = height;
+      cx.notify();
+    }
+    if (!key) return;
+    if (this.following !== key) this.follow(key, t.address, sid, cx);
+    this.lookAtDialog(t, this.status(t.address, now), cx);
+    this.keepPlace(this.of(key), cx);
+  }
+
+  endHold(now, address) {
+    const agent = address && holdOf(address) && now.agents.find((a) => a.address === address);
+    const t = agent && now.terminals.find((x) => x.address === address);
+    if (t && !this.isHeld(agent, t)) hold(address, null);
+  }
+
+  // Herdr gives the keyboard to the pane's terminal, also when a dialog over it closes: while the chat
+  // covers the terminal it takes it from there, but not from an open dialog, or from what was clicked
+  // in the side panel or in the conversation (a selection).
+  keepKeyboard(p, shown, cx) {
+    const mine = shown && p.focused;
+    const now = Date.now();
+    if (mine !== this.mine) {
+      this.mine = mine;
+      this.lost = 0;
+      this.until = mine ? now + 250 : 0;
+      if (!mine && this.typing && p.focused) run("pane.focus", { pane: p.pane });
+    }
+    if (!mine) return;
+    if (this.typing) {
+      this.lost = 0;
+      this.had = true;
+      return;
+    }
+    if (now < this.until) return this.input.focus();
+    if (this.had) {
+      this.had = false;
+      this.lost = now;
+      this.elsewhere = now - (this.pressed ?? 0) < 400;
+      this.look = now + 60;
+    }
+    if (!this.lost || this.checking || now < this.look || window()?.active === false) return;
+    this.checking = true;
+    cx.spawn(async (cx) => {
+      const open = await dialogOpen().catch(() => false);
+      this.checking = false;
+      if (!this.mine || this.typing || !this.lost) return;
+      if (open) {
+        this.elsewhere = false;
+        this.look = Date.now() + 250;
+      } else {
+        this.lost = 0;
+        if (!this.elsewhere) this.input.focus();
       }
-    }
-    if (this.focusNext && shown) {
-      this.focusNext = false;
-      this.input.focus();
-    }
-    this.up = up;
-    if (up && key && this.following !== key) this.follow(key, t.address, sid, cx);
-    if (up && key) {
-      this.lookAtDialog(t, cx);
-      this.keepPlace(this.of(key), cx);
-    }
+      cx.notify();
+    });
   }
 
   of(key) {
-    return (memory[key] ??= { path: null, start: 0, offset: null, items: [], tools: [], results: {}, ids: new Set(), live: null, sent: [], page: PAGE, error: "", scroll: ScrollHandle.new(), stick: true, y: 0, place: null, draft: "" });
+    return (memory[key] ??= { path: null, start: 0, offset: null, items: [], tools: [], results: {}, ids: new Set(), live: null, sent: [], page: PAGE, error: "", scroll: ScrollHandle.new(), stick: true, y: 0, place: null, draft: "", folds: {}, reader: null });
   }
 
   take(m, data, front = false) {
@@ -166,9 +209,10 @@ export default class Chat extends View {
   follow(key, address, sid, cx) {
     this.following = key;
     const m = this.of(key);
+    m.reader = this;
     const on = machineOf(address);
     const terminal = localOf(address);
-    const live = () => this.key === key && this.up;
+    const live = () => this.key === key && this.up && m.reader === this;
     cx.spawn(async (cx) => {
       let seen = null;
       let busyAt = 0;
@@ -214,9 +258,9 @@ export default class Chat extends View {
   followLive(key, m, terminal, sid, cx) {
     const dir = `${home()}/.cache/herdr-chat/${terminal}`;
     this.watch?.cancel();
-    const mine = (this.reader = {});
+    const mine = (this.watching = {});
     cx.spawn(async (cx) => {
-      while (this.reader === mine && this.key === key && this.up) {
+      while (this.watching === mine && this.key === key && this.up && m.reader === this) {
         try {
           const watch = (this.watch = watchFolder(dir));
           const text = await readTextFile(`${dir}/live.json`);
@@ -264,11 +308,11 @@ export default class Chat extends View {
   }
 
   isOpen(id, byDefault) {
-    return this.folds[id] ?? byDefault;
+    return this.of(this.key).folds[id] ?? byDefault;
   }
 
   toggle(id, open) {
-    this.folds[id] = !open;
+    this.of(this.key).folds[id] = !open;
   }
 
   send(cx) {
@@ -288,7 +332,7 @@ export default class Chat extends View {
     m.draft = "";
     m.stick = true;
     cx.notify();
-    if (command && SCREENS.has(command)) setShared("chat.hold", { address: t.address, turn: t.turn });
+    if (command && SCREENS.has(command)) hold(t.address, { turn: t.turn });
     cx.spawn(async (cx) => {
       let error;
       try {
@@ -329,9 +373,9 @@ export default class Chat extends View {
 
   // A permission request: its dialog, read off the terminal's screen once it's there. What can't be
   // read as one brings up the terminal.
-  lookAtDialog(t, cx) {
+  lookAtDialog(t, status, cx) {
     const report = t.report ?? {};
-    const asks = this.status(t.address) === "blocked";
+    const asks = status === "blocked";
     if (!asks) {
       if (this.card) {
         this.card = null;
@@ -339,7 +383,6 @@ export default class Chat extends View {
       }
       return;
     }
-    if (inTerminal(report.msg)) return this.toTerminal(t);
     if (this.looking || (this.card?.msg === report.msg && this.card.dialog)) return;
     this.looking = true;
     const tries = this.card?.msg === report.msg ? this.card.tries + 1 : 1;
@@ -349,13 +392,9 @@ export default class Chat extends View {
       this.looking = false;
       if (this.status(t.address) !== "blocked") return;
       this.card = { address: t.address, msg: report.msg, dialog, tries };
-      if (!dialog && tries >= 8) this.toTerminal(t);
+      if (!dialog && tries >= 8) hold(t.address, { asked: true });
       cx.notify();
     });
-  }
-
-  toTerminal(t) {
-    if (shared("chat.hold")?.address !== t.address) setShared("chat.hold", { address: t.address, asked: true });
   }
 
   // Presses the option's number in the terminal, if the dialog there is still the one shown here.
@@ -405,13 +444,13 @@ export default class Chat extends View {
 
   header(term, s, status, t) {
     const color = { working: t.working, blocked: t.blocked, done: t.done }[status] ?? t.idle;
-    return h_flex().h(40).flex_none().px(16).gap(9).items_center().border_b_1().border_color(t.border)
+    return h_flex().h(34).flex_none().px(14).gap(9).items_center().border_b_1().border_color(t.border)
       .child(status === "working" ? svg(icon("spinner")).size(12).flex_none().text_color(t.working).spin(900) : div().size(8).flex_none().rounded(4).bg(color))
-      .child(div().max_w(460).truncate().text_size(13).font_medium().text_color(t.foreground).child(term.title || "Claude"))
+      .child(div().min_w(0).max_w(460).truncate().text_size(13).font_medium().text_color(t.foreground).child(term.title || "Claude"))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child([machineOf(term.address), tilde(s?.cwd ?? "", machineOf(term.address))].filter(Boolean).join(" · ")))
       .child(h_flex().id("to-terminal").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(12).text_color(t.dim).cursor_pointer()
-        .hover((st) => st.bg(t.hover).text_color(t.foreground)).tooltip("Show the terminal (⌘I)")
-        .on_click(() => run("jj-tabs.chat"))
+        .hover((st) => st.bg(t.hover).text_color(t.foreground)).tooltip("Show this terminal (⌘I for the chat again)")
+        .on_click(() => hold(term.address, {}))
         .child(svg(icon("terminal")).size(12)).child("Terminal"));
   }
 
@@ -432,20 +471,33 @@ export default class Chat extends View {
   }
 
   render() {
+    if (props()?.ruler) return div().id("chat-ruler").size_full().on_size_change((size) => { area.height = size.height; });
+    if (!shared("chat.on")) return div();
+    const now = look();
+    const p = paneOf(now, props()?.pane);
+    const term = p && this.terminal(now);
+    const height = term && (this.height ?? heightOf(now, p));
+    if (!height) return div();
     const t = theme();
     const cfg = chatSettings();
-    const term = this.terminal();
-    const s = term && sessionIn(term);
-    const status = term && this.status(term.address);
+    const s = sessionIn(term);
+    const status = this.status(term.address, now);
     const m = this.key ? this.of(this.key) : null;
-    // Framed as the panes it stands in for.
-    const pane = find(layout(), "main")?.content?.pane;
-    const root = v_flex().id("jj-chat").key_context("JjChat").size_full().min_h(0).overflow_hidden().bg(t.background)
-      .rounded(pane?.radius ?? 0).border_1().border_color(t.border)
+    // A press here is the chat's, not the terminal's under it. Selecting text takes the keyboard too.
+    const press = (_e, cx) => {
+      this.pressed = Date.now();
+      if (!p.focused) run("pane.focus", { pane: p.pane });
+      cx.stop_propagation();
+    };
+    const body = v_flex().id("jj-chat").key_context("JjChat").absolute().bottom(0).left(0).w_full().h(height).overflow_hidden().bg(t.background)
+      .rounded(Math.max(0, (frame().radius ?? 0) - 1)).border_1().border_color(p.focused ? t.accent : t.background)
+      .on_mouse_down("left", press).on_mouse_down("right", press).on_mouse_down("middle", press)
+      .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+      .on_mouse_down_out((e) => { if (e.bounds && e.position.x > e.bounds.x + e.bounds.width) this.pressed = Date.now(); })
       .on_action("jj_chat_send", (_e, cx) => this.send(cx))
       .on_action("jj_chat_newline", (_e, cx) => { this.input.replace("\n"); cx.notify(); })
       .on_action("jj_chat_stop", (_e, cx) => this.stop(cx));
-    if (!term) return root.child(div().flex_1()).child(div().w_full().text_center().text_color(t.dim).child("No Claude session here.")).child(div().flex_1());
+    const root = (...children) => div().relative().size_full().child(body.children(children));
 
     const working = status === "working";
     const all = m ? blocksOf(m.items, cfg) : [];
@@ -471,15 +523,16 @@ export default class Chat extends View {
     else if (m?.stick) m.scroll.scroll_to_item(rows.length - 1);
     const column = (el) => h_flex().w_full().flex_none().justify_center().px(16).child(el.w_full().max_w(cfg.width));
     const empty = m && !m.items.length && !m.sent.length;
-    return root
-      .child(this.header(term, s, status, t))
-      .child(m && !empty
+    return root(
+      this.header(term, s, status, t),
+      m && !empty
         ? v_flex().id(`list-${this.key}`).flex_1().min_h(0).w_full().py(14).gap(4).overflow_y_scrollbar().track_scroll(m.scroll).children(rows.map((r) => column(div().child(r))))
         : v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).text_color(t.dim)
           .child(div().text_size(17).text_color(t.muted).child(m?.error || (m && !m.ready) ? "" : "What are we working on?"))
-          .child(div().text_size(12.5).child(m?.error || (m && !m.ready ? "Reading the conversation…" : tilde(s?.cwd ?? "", machineOf(term.address))))))
-      .child(div().w_full().flex_none().pb(14).pt(4).child(column(v_flex().gap(8)
+          .child(div().max_w_full().px(16).truncate().text_size(12.5).child(m?.error || (m && !m.ready ? "Reading the conversation…" : tilde(s?.cwd ?? "", machineOf(term.address))))),
+      div().w_full().flex_none().pb(14).pt(4).child(column(v_flex().gap(8)
         .when(Boolean(this.card?.dialog) && status === "blocked", (el) => el.child(this.cardRow(this.card, m, t, cfg)))
-        .child(this.composer(term, status, m, t, cfg)))));
+        .child(this.composer(term, status, m, t, cfg)))),
+    );
   }
 }

@@ -77,8 +77,8 @@
           "type": "row",
           "children": [
             {
-              "id": "main-stack",
-              "type": "stack",
+              "id": "main-row",
+              "type": "row",
               "children": [
                 {
                   "id": "main",
@@ -97,19 +97,34 @@
                       },
                       "radius": 4,
                       "gap": 0,
-                      "lone": true
+                      "lone": true,
+                      "header": {
+                        "content": {
+                          "mod": "jj-chat"
+                        },
+                        "height": 0,
+                        "position": "bottom",
+                        "reveal": "always"
+                      }
                     }
                   }
                 },
                 {
-                  "id": "chat",
+                  "id": "chat-ruler",
                   "type": "block",
                   "content": {
-                    "mod": "jj-chat"
+                    "mod": "jj-chat",
+                    "props": {
+                      "ruler": true
+                    }
+                  },
+                  "size": {
+                    "px": 0
                   }
                 }
               ],
-              "active": "main"
+              "gap": 0,
+              "padding": 0
             },
             {
               "id": "panel",

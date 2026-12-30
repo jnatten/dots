@@ -58,7 +58,7 @@ export function chatTab(view, t, segmented) {
       : [button(r, i, -1), div().w(58).flex_none().text_center().text_color(t.foreground).child(`${valueOf(r.key)} px`), button(r, i, 1)]);
   const section = (name) => div().px(8).pt(6).flex_none().text_size(11).text_color(t.dim).child(name);
   const note = div().px(8).pt(10).flex_none().text_size(11.5).text_color(t.dim)
-    .child("The chat view (⌘I) shows Claude's tabs as a conversation instead of the terminal. Folded, tool calls next to each other are one line, and a click opens it. Open, an edit shows its diff and a command its output as they come.");
+    .child("The chat view (⌘I) shows every pane with Claude as a conversation instead of its terminal. Folded, tool calls next to each other are one line, and a click opens it. Open, an edit shows its diff and a command its output as they come.");
   return {
     children: [section("Claude's work"), ...ROWS.slice(0, 3).map(row), section("Conversation"), ...ROWS.slice(3).map((r, i) => row(r, i + 3)), note],
     rowAt: [1, 2, 3, 5, 6],
