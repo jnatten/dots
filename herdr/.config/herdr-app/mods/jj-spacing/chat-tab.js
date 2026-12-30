@@ -9,12 +9,13 @@ import { lit } from "./ui.js";
 
 const KEY = "jj-chat";
 // jj-chat/settings.js's DEFAULTS.
-const DEFAULTS = { edits: "folded", commands: "folded", tools: "folded", width: 760, size: 14 };
+const DEFAULTS = { edits: "folded", commands: "folded", tools: "folded", images: "shown", width: 760, size: 14 };
 const FOLDS = [["folded", "Folded"], ["open", "Open"]];
 const ROWS = [
   { key: "edits", label: "Edits", options: FOLDS },
   { key: "commands", label: "Commands", options: FOLDS },
   { key: "tools", label: "Other tools", options: FOLDS },
+  { key: "images", label: "Images", options: [["shown", "Shown"], ["folded", "Folded"]] },
   { key: "width", label: "Column width", min: 640, max: 1100, step: 20 },
   { key: "size", label: "Text size", min: 12, max: 17, step: 1 },
 ];
@@ -58,10 +59,10 @@ export function chatTab(view, t, segmented) {
       : [button(r, i, -1), div().w(58).flex_none().text_center().text_color(t.foreground).child(`${valueOf(r.key)} px`), button(r, i, 1)]);
   const section = (name) => div().px(8).pt(6).flex_none().text_size(11).text_color(t.dim).child(name);
   const note = div().px(8).pt(10).flex_none().text_size(11.5).text_color(t.dim)
-    .child("The chat view (⌘I) shows every pane with Claude as a conversation instead of its terminal. Folded, tool calls next to each other are one line, and a click opens it. Open, an edit shows its diff and a command its output as they come.");
+    .child("The chat view (⌘I) shows every pane with Claude as a conversation instead of its terminal. Folded, tool calls next to each other are one line, and a click opens it. Open, an edit shows its diff and a command its output as they come. Images are the screenshots and image files Claude looks at: shown, they're small under the line, folded or not.");
   return {
-    children: [section("Claude's work"), ...ROWS.slice(0, 3).map(row), section("Conversation"), ...ROWS.slice(3).map((r, i) => row(r, i + 3)), note],
-    rowAt: [1, 2, 3, 5, 6],
+    children: [section("Claude's work"), ...ROWS.slice(0, 4).map(row), section("Conversation"), ...ROWS.slice(4).map((r, i) => row(r, i + 4)), note],
+    rowAt: [1, 2, 3, 4, 6, 7],
     at,
     gap: 4,
     reset: Object.keys(shared(KEY) ?? {}).length ? () => setShared(KEY, {}) : null,

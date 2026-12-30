@@ -3,7 +3,7 @@
 
 import { shared } from "herdr";
 
-const DEFAULTS = { edits: "folded", commands: "folded", tools: "folded", width: 760, size: 14 };
+const DEFAULTS = { edits: "folded", commands: "folded", tools: "folded", images: "shown", width: 760, size: 14 };
 
 export const chatSettings = () => ({ ...DEFAULTS, ...(shared("jj-chat") ?? {}) });
 

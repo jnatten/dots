@@ -6,20 +6,23 @@
 //   { sid, path, before }              the piece ending at byte `before` ("Show earlier")
 //   { …, from, wait, terminal, live? } waits up to `wait` ms for more of it, or (with live) for the
 //                                      reply being written (live.json) to be newer than `live`
+// `images` with any of them is the folder to write the images to, or true for LIVE/images: a prompt or
+// result then has `images`, { file, w, h } each.
 // Prints { path, start, offset, items, live } or { error }: items in order, { k: "prompt" | "text" |
 // "note", id, at, text }, { k: "tool", id, at, name, what, input } and { k: "result", id, … } for
 // the tool call with that id. live is what the herdr-status Claude Code mod says of the reply being
 // written; it writes it only while `want` beside it is fresh, which waiting here keeps so.
 // prompt(), SKIP and what() are jj-sessions/peek.mjs's, uncapped: change both (and jj-spaces/latest.mjs).
 
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 const ROOT = join(homedir(), ".claude", "projects");
 const LIVE = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "herdr-chat");
 const PIECE = 512 * 1024;
-const MOST = 8 * 1024 * 1024;
+const MOST = 24 * 1024 * 1024;
 const PROMPTS = 6;
 const TEXT = 40_000;
 const OUTPUT = 6_000;
@@ -96,11 +99,69 @@ function inputOf(name, input = {}) {
   return text === "{}" ? {} : { json: cap(text, OUTPUT) };
 }
 
+// An image's width and height, from its first bytes.
+function sizeOf(b) {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  if (b.toString("latin1", 0, 3) === "GIF") return [b.readUInt16LE(6), b.readUInt16LE(8)];
+  if (b.toString("latin1", 8, 12) === "WEBP") {
+    const kind = b.toString("latin1", 12, 16);
+    if (kind === "VP8X") return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+    if (kind === "VP8 ") return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+    if (kind === "VP8L") return [1 + (b.readUInt32LE(21) & 0x3fff), 1 + ((b.readUInt32LE(21) >>> 14) & 0x3fff)];
+  }
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let at = 2; at + 9 < b.length; at += 2 + b.readUInt16BE(at + 2)) {
+    if (b[at] !== 0xff) return null;
+    if (b[at + 1] >= 0xc0 && b[at + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(b[at + 1])) return [b.readUInt16BE(at + 7), b.readUInt16BE(at + 5)];
+  }
+  return null;
+}
+
+// The images in a message as files, { file, w, h }, named by their content (images.js draws them).
+let imagesIn = null;
+let swept = false;
+function imagesOf(content) {
+  if (!imagesIn || !Array.isArray(content)) return [];
+  return content.filter((b) => b?.type === "image" && b.source?.data).flatMap(({ source }) => {
+    try {
+      const bytes = Buffer.from(source.data, "base64");
+      const [w, h] = sizeOf(bytes);
+      if (!w || !h) return [];
+      const file = `${createHash("sha1").update(bytes).digest("hex").slice(0, 20)}.${/^image\/(\w+)/.exec(source.media_type)?.[1] ?? "png"}`;
+      const path = join(imagesIn, file);
+      const at = stamp(path);
+      if (!at) {
+        mkdirSync(imagesIn, { recursive: true, mode: 0o700 });
+        writeFileSync(`${path}.${process.pid}`, bytes, { mode: 0o600 });
+        renameSync(`${path}.${process.pid}`, path);
+        sweepImages();
+      } else if (Date.now() - at > 86_400_000) utimesSync(path, new Date(), new Date());
+      return [{ file, w, h }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// Those no conversation read has had for a week.
+function sweepImages() {
+  if (swept) return;
+  swept = true;
+  for (const dir of [imagesIn, join(imagesIn, "small")]) {
+    if (!stamp(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      const original = stamp(join(imagesIn, name)) || stamp(join(dir, name));
+      if (/\.\w+$/.test(name) && Date.now() - original > 7 * 86_400_000) rmSync(join(dir, name), { force: true });
+    }
+  }
+}
+
 const textOf = (content) => (typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => (b?.type === "text" ? b.text : b?.type === "image" ? "[image]" : "")).filter(Boolean).join("\n") : "");
 
 function resultOf(b, r) {
   const t = r.toolUseResult;
-  const out = { k: "result", id: b.tool_use_id, at: atOf(r) };
+  const images = imagesOf(b.content);
+  const out = { k: "result", id: b.tool_use_id, at: atOf(r), ...(images.length && { images }) };
   if (b.is_error) return { ...out, error: ends(plain(textOf(b.content).replace(/<\/?tool_use_error>/g, "")), OUTPUT) };
   if (Array.isArray(t?.structuredPatch) && t.structuredPatch.length) {
     let left = LINES;
@@ -114,6 +175,8 @@ function resultOf(b, r) {
   }
   if (typeof t?.stdout === "string") return { ...out, out: ends(plain([t.stdout, t.stderr].filter(Boolean).join("\n")), OUTPUT) };
   if (t?.file && typeof t.file.numLines === "number") return { ...out, out: `${t.file.numLines} line${t.file.numLines === 1 ? "" : "s"}` };
+  // Beside an image Claude Code says where it's from and its size.
+  if (images.length) return { ...out, out: ends(plain(textOf(b.content.filter((x) => x?.type !== "image")).replace(/<system-reminder>[\s\S]*?<\/system-reminder>|^\[Image: [^\n]*\]$/gm, "")).trim(), OUTPUT) };
   return { ...out, out: ends(plain(textOf(b.content).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")), OUTPUT) };
 }
 
@@ -148,7 +211,10 @@ function itemsOf(r) {
     return printed(r.content ?? "", id, at);
   }
   const text = prompt(r);
-  if (text) return [{ k: "prompt", id, at, text }];
+  if (text) {
+    const images = imagesOf(r.message?.content ?? r.attachment?.prompt);
+    return [{ k: "prompt", id, at, ...(images.length ? { text: text.split("\n\n").filter((s) => s !== "[image]").join("\n\n"), images } : { text }) }];
+  }
   if (r.type === "user" && !r.isMeta && typeof r.message?.content === "string") return printed(r.message.content, id, at);
   const blocks = Array.isArray(r.message?.content) ? r.message.content : [];
   if (r.type === "user") {
@@ -237,6 +303,7 @@ function commandsFor(terminal, cwd) {
 // The folders of terminals nobody has looked at for a day, or for a month where a session's commands are.
 function sweep() {
   for (const name of readdirSync(LIVE)) {
+    if (name === "images") continue;
     const days = stamp(join(LIVE, name, "commands.json")) ? 30 : 1;
     if (/^\w+$/.test(name) && Date.now() - Math.max(stamp(join(LIVE, name, "want")), stamp(join(LIVE, name))) > days * 86_400_000) rmSync(join(LIVE, name), { recursive: true, force: true });
   }
@@ -255,6 +322,7 @@ async function main() {
   const ask = JSON.parse(process.argv.at(-1));
   if (ask.commands) return { commands: /^\w+$/.test(ask.terminal ?? "") ? commandsFor(ask.terminal, ask.cwd) : [] };
   if (!/^[\w-]+$/.test(ask.sid ?? "")) return { error: "No session." };
+  if (ask.images) imagesIn = typeof ask.images === "string" ? ask.images : join(LIVE, "images");
   const path = ask.path && basename(ask.path) === `${ask.sid}.jsonl` && stamp(ask.path) ? ask.path : find(ask.sid);
   // A session has no transcript until its first prompt.
   if (!path) {

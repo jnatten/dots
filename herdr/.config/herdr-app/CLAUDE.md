@@ -231,8 +231,13 @@ request the chat couldn't read.
   machine). What one prints is in the transcript, colors and all: `ansi.js`, a copy of jj-workspace's. One that
   opens a screen (/skills, /model) takes Claude's prompt box off the terminal's screen, which is how the chat
   knows to bring the terminal up (`showScreen`) and, once the box is back, to return (`endHold`): no list of them.
+- **Images** (`images.js`), those you pasted and those Claude looked at, are in the transcript: `chat.mjs` writes
+  each to a file named by its content, in `jj-cache/chat` in Herdr's home (`image()` draws nothing from outside
+  it), or on another machine in `~/.cache/herdr-chat/images`, fetched from there. What's drawn is a copy at most 640 px
+  (`small/`, by `sips`) until a click enlarges it. Those not read for a week are removed.
 - **Settings** are the spacing dialog's Chat tab (`mods/jj-spacing/chat-tab.js`), `jj-chat` in
-  `jj-settings.json`: what's open from the start, the column's width, the text size.
+  `jj-settings.json`: what's open from the start, whether Claude's images show under a folded line, the column's
+  width, the text size.
 
 An agent's own description and whether it shows (its Description dialog, ctrl-a d) are
 the `jj.description` and `jj.description.mode` labels on its herdr-core terminal, so every

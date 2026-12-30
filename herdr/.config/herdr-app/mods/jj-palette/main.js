@@ -41,7 +41,7 @@ const SLIDER_TABS = [
   ["board", "Board", "The board's repos and Trello boards", "repos trello github"],
   ["sidebar", "Sidebar", "Agents tree, terminals, tabs, names and space cards", "agents tree terminals tabs names cards"],
   ["commands", "Commands", "Which programs count as commands in the sidebar", "skip programs running"],
-  ["chat", "Chat", "What's folded in the chat view, its width and text size", "conversation folded edits width font"],
+  ["chat", "Chat", "What's folded in the chat view, its images, width and text size", "conversation folded edits images screenshots width font"],
 ];
 const SETTINGS = [["look", "Look"], ["machines", "Machines"], ["alerts", "Alerts"], ["updates", "Updates"], ["privacy", "Privacy"]];
 

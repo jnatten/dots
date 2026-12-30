@@ -13,6 +13,7 @@ import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState, VirtualListScrol
 import { agents, appHome, exec, hc, home, props, readTextFile, run, settings, shared, terminals, theme, watchFolder, window } from "herdr";
 import { askedCall, dialogIn, inTerminal, sameDialog } from "./ask.js";
 import { commandList, matching, promptBoxIn, typedCommand } from "./commands.js";
+import { prepare } from "./images.js";
 import { area, frame, heightOf, hold, holdOf, isShown, keepSplits, look, paneOf, seen, terminalOf } from "./place.js";
 import { blockRow, blocksOf, bubble, callDetail, markdown } from "./rows.js";
 import { hcAs, localOf, machineOf, readChat, sessionIn, tilde } from "./session.js";
@@ -25,6 +26,9 @@ const WAIT = 20000;
 // What's known of each session, kept past a reload of the layout: { path, start, offset, items,
 // tools, results, live, sent, page, more, error, scroll, draft, folds, reader }.
 const memory = {};
+
+// Claude Code takes a pasted path to an image as the image, and has "[Image #1]" in its place.
+const isSame = (sent, said) => sent.trim() === said.trim() || (/\[Image #\d+\]/.test(said) && /\.(?:png|jpe?g|gif|webp)\b/i.test(sent));
 
 const isClaude = (a) => a?.app === "claude-code" || a?.program?.key === "claude";
 
@@ -119,9 +123,16 @@ export default class Chat extends View {
     const key = sid ? `${machineOf(t.address) ?? ""}/${sid}` : null;
     const shown = Boolean(t) && isShown(now, p);
     if (key !== this.key) {
+      // What's typed goes along to the terminal's next session: its first, known only a few seconds after
+      // Claude starts, or the one after a /clear.
+      const text = this.input.value();
+      const along = key && text && (!this.key || this.address === t.address);
+      if (this.key) this.of(this.key).draft = along ? "" : text;
       this.key = key;
+      this.address = t?.address;
       this.card = null;
-      if (key) this.input.set_value(this.of(key).draft);
+      if (along) this.of(key).draft = text;
+      else this.input.set_value(key ? this.of(key).draft : "");
       cx.notify();
     }
     this.keepKeyboard(p, shown, cx);
@@ -280,13 +291,18 @@ export default class Chat extends View {
       m.ids.add(it.id);
       fresh.push(it);
       if (it.k === "tool") m.tools.push(it);
-      if (it.k === "prompt") m.sent = m.sent.filter((s) => s.text.trim() !== it.text.trim() || it.at * 1000 < s.at - 5000);
+      if (it.k === "prompt") m.sent = m.sent.filter((s) => !isSame(s.text, it.text) || it.at * 1000 < s.at - 5000);
     }
     m.items = front ? [...fresh, ...m.items] : [...m.items, ...fresh];
     if (data.path) m.path = data.path;
     if (data.start != null && (front || m.offset === null || data.again)) m.start = data.start;
     if (!front) m.offset = data.path ? data.offset : null;
     return data.items.length > 0;
+  }
+
+  prepareImages(data, on, cx) {
+    const images = data.items.flatMap((it) => it.images ?? []);
+    if (images.length) cx.spawn((cx) => prepare(images, on, () => cx.notify()));
   }
 
   // Stays at the end as the conversation grows, until you scroll up; back at the end it does again.
@@ -332,6 +348,7 @@ export default class Chat extends View {
             const first = m.offset === null;
             const data = await readChat(ask, on);
             const more = this.take(m, data);
+            this.prepareImages(data, on, cx);
             if (on && data.live && data.live.stamp !== m.live?.stamp) m.live = data.live;
             m.ready = true;
             m.error = "";
@@ -392,7 +409,9 @@ export default class Chat extends View {
     const sid = this.key.slice(this.key.indexOf("/") + 1);
     cx.spawn(async (cx) => {
       try {
-        this.take(m, await readChat({ sid, path: m.path, before: m.start }, machineOf(t.address)), true);
+        const data = await readChat({ sid, path: m.path, before: m.start }, machineOf(t.address));
+        this.take(m, data, true);
+        this.prepareImages(data, machineOf(t.address), cx);
         m.page += PAGE;
         m.stick = false;
         m.place = { shown, until: Date.now() + 500 };
@@ -416,14 +435,15 @@ export default class Chat extends View {
     const t = this.terminal();
     const list = this.commandsNow();
     const text = list && list.at >= 0 ? `/${list.found[list.at].name}` : this.input.value().replace(/\s+$/, "");
-    if (!t || !this.key || !text.trim()) return;
-    const m = this.of(this.key);
+    if (!t || !text.trim()) return;
+    // Which session it runs isn't known until a moment after Claude starts.
+    const m = this.key ? this.of(this.key) : { sent: [] };
     // What's typed now would answer the request.
     if (this.status(t.address) === "blocked") {
       m.failed = "Answer Claude's request first.";
       return cx.notify();
     }
-    const entry = { text, at: Date.now(), queued: this.status(t.address) === "working", command: text.trim().startsWith("/") };
+    const entry = { text, at: Date.now(), queued: this.status(t.address) === "working", command: /^\s*\/[\w:-]+(?:\s|$)/.test(text) };
     m.sent.push(entry);
     this.input.set_value("");
     m.draft = "";
@@ -439,7 +459,7 @@ export default class Chat extends View {
       }
       if (error) {
         entry.error = error;
-        if (this.of(this.key) === m && !this.input.value()) {
+        if ((!this.key || this.of(this.key) === m) && !this.input.value()) {
           this.input.set_value(text);
           m.sent = m.sent.filter((s) => s !== entry);
           m.failed = error;
@@ -570,7 +590,7 @@ export default class Chat extends View {
         .when(!working || typed, (el) => el.child(button("send", working ? "Queue it (↵)" : "Send (↵)", typed ? t.accent : t.hover, typed ? t.accent_foreground : t.dim,
           (c) => div().text_size(15).font_semibold().text_color(c).child("↑"), (_e, cx) => this.send(cx)))));
     return div().w_full().relative().when(Boolean(list), (el) => el.key_context("JjChatCommands"))
-      .child(box.on_size_change((size) => { this.boxed = size.height / (settings().zoom || 1); }))
+      .child(box.on_size_change((size) => { this.boxed = size.height / (settings().zoom || 1); this.wide = size.width / (settings().zoom || 1); }))
       .when(Boolean(list), (el) => el.child(commandList(list.found, list.at, t, {
         bottom: (this.boxed ?? 90) + 6, height: Math.max(80, Math.min(330, (this.height ?? 400) - (this.boxed ?? 90) - 70)), scroll: this.listed, pick: (c, cx) => this.complete(c, cx),
       })));

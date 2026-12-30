@@ -1,6 +1,7 @@
 // The Claude session a terminal runs, and reading its conversation (chat.mjs) where it runs.
 // sessionIn and script are copies of jj-sessions/sessions.js's.
 
+import { imageDir } from "./images.js";
 import { appHome, exec, home, readTextFile, shared } from "herdr";
 
 export function sessionIn(t) {
@@ -20,10 +21,11 @@ const nodejs = async () => (node ??= (await exec("sh", ["-lc", "command -v node"
 
 export async function readChat(ask, on) {
   const path = `${appHome()}/mods/jj-chat/chat.mjs`;
+  const asked = JSON.stringify({ ...ask, images: on ? true : imageDir() });
   const options = { timeout: (ask.wait ?? 0) + 30000 };
   const r = on
-    ? await exec("sh", ["-lc", 'exec node --input-type=module -e "$1" "$2"', "sh", await readTextFile(path), JSON.stringify(ask)], { on, ...options })
-    : await exec(await nodejs(), [path, JSON.stringify(ask)], options);
+    ? await exec("sh", ["-lc", 'exec node --input-type=module -e "$1" "$2"', "sh", await readTextFile(path), asked], { on, ...options })
+    : await exec(await nodejs(), [path, asked], options);
   if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "Couldn't read the conversation.");
   const data = JSON.parse(r.stdout);
   if (data.error) throw new Error(data.error);

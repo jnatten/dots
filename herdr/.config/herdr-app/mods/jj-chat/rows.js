@@ -6,6 +6,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { settings } from "herdr";
 import { ansiLines } from "./ansi.js";
+import { imageRow } from "./images.js";
 import { opensAs } from "./settings.js";
 
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -68,8 +69,11 @@ const counted = (r) => {
   return [all.filter((l) => l[0] === "+").length, all.filter((l) => l[0] === "-").length];
 };
 
+const pictures = (view, id, images, t, cfg) => div().w_full().pl(27).pt(2).pb(6).child(imageRow(view, id, images, t, cfg, { height: 110 }));
+
 function toolRow(view, c, r, open, t, cfg, running) {
   const n = counted(r);
+  const images = open || cfg.images === "shown" ? (r?.images ?? []) : [];
   return v_flex().w_full().gap(6)
     .child(h_flex().id(`t-${c.id}`).w_full().h(26).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(cfg.size - 1.5).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.toggle(c.id, open); cx.notify(); })
@@ -81,7 +85,8 @@ function toolRow(view, c, r, open, t, cfg, running) {
       .when(Boolean(n), (el) => el.child(h_flex().flex_none().gap(5).text_size(cfg.size - 2.5)
         .when(n?.[0] > 0, (d) => d.child(div().text_color(t.ansi2).child(`+${n[0]}`)))
         .when(n?.[1] > 0, (d) => d.child(div().text_color(t.ansi1).child(`−${n[1]}`))))))
-    .when(open, (el) => el.child(div().w_full().pl(27).child(callDetail(c, r, t, cfg.size - 2))));
+    .when(open, (el) => el.child(div().w_full().pl(27).child(callDetail(c, r, t, cfg.size - 2))))
+    .when(images.length > 0, (el) => el.child(pictures(view, `i-${c.id}`, images, t, cfg)));
 }
 
 function toolsRow(view, b, m, t, cfg, running) {
@@ -92,6 +97,7 @@ function toolsRow(view, b, m, t, cfg, running) {
   const names = Object.entries(counts).sort((a, z) => z[1] - a[1]).map(([name, n]) => name.replace(/^mcp__.*__/, "") + (n > 1 ? ` ×${n}` : "")).join(" · ");
   const failed = b.tools.filter((c) => m.results[c.id]?.error).length;
   const busy = running && b.tools.some((c) => !m.results[c.id]);
+  const images = open || cfg.images !== "shown" ? [] : b.tools.flatMap((c) => m.results[c.id]?.images ?? []);
   return v_flex().w_full().gap(2)
     .child(h_flex().id(`r-${b.id}`).w_full().h(28).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(cfg.size - 1.5).text_color(t.dim).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.toggle(`run-${b.id}`, open); cx.notify(); })
@@ -99,7 +105,16 @@ function toolsRow(view, b, m, t, cfg, running) {
       .child(div().flex_none().text_color(t.muted).child(b.tools.length === 1 ? (b.tools[0].name === "Bash" ? (busy ? "Running a command" : "Ran a command") : names) : `${b.tools.length} tool calls`))
       .child(div().flex_1().min_w(0).truncate().child(b.tools.length === 1 ? b.tools[0].what || "" : names))
       .when(failed > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${failed} failed`))))
-    .when(open, (el) => el.child(v_flex().w_full().pl(19).gap(1).children(b.tools.map((c) => toolRow(view, c, m.results[c.id], view.isOpen(c.id, false), t, cfg, running)))));
+    .when(open, (el) => el.child(v_flex().w_full().pl(19).gap(1).children(b.tools.map((c) => toolRow(view, c, m.results[c.id], view.isOpen(c.id, false), t, cfg, running)))))
+    .when(images.length > 0, (el) => el.child(pictures(view, `i-${b.id}`, images, t, cfg)));
+}
+
+// What you asked, its images over it; the marks where they were pasted only in the middle of the text.
+function promptRow(view, b, t, cfg) {
+  const text = b.images ? b.text.replace(/^(?:\s*\[Image #\d+\])+\s*|\s*(?:\[Image #\d+\]\s*)+$/g, "") : b.text;
+  return v_flex().w_full().pt(10).pb(4).gap(6)
+    .when(Boolean(b.images), (el) => el.child(imageRow(view, `i-${b.id}`, b.images ?? [], t, cfg, { height: 170, end: true })))
+    .when(Boolean(text), (el) => el.child(bubble(`p-${b.id}`, text, t, cfg)));
 }
 
 // A single newline is a line break here, as in the terminal, where Markdown joins the lines.
@@ -172,7 +187,7 @@ function screen(id, text, t, size) {
 }
 
 export function blockRow(view, b, m, t, cfg, running) {
-  if (b.k === "prompt") return div().w_full().pt(10).pb(4).child(bubble(`p-${b.id}`, b.text, t, cfg));
+  if (b.k === "prompt") return promptRow(view, b, t, cfg);
   if (b.k === "text") return div().w_full().px(8).py(3).child(markdown(`m-${b.id}`, b.text, t, cfg));
   if (b.k === "tools") return toolsRow(view, b, m, t, cfg, running);
   if (b.k === "screen") return screen(`s-${b.id}`, b.text, t, cfg.size - 2.5);
