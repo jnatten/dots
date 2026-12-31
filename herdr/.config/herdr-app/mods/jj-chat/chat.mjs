@@ -38,6 +38,8 @@ const ends = (text, n) => (text.length > n ? `${text.slice(0, n / 3)}\n… ${tex
 const plain = (text) => String(text ?? "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\s+$/, "");
 // A command's output as the terminal drew it, its colors kept.
 const colored = (text) => cap(String(text ?? "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-ln-z]/g, "").replace(/^\n+|\s+$/g, ""), SCREEN);
+// Claude Code wraps a pasted text in tags, as it does a longer one the chat view sends.
+const unpaste = (text) => text.replace(/\n*<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">\n*/g, "\n\n$2\n\n");
 const tag = (text, name) => text.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.trim() ?? null;
 const atOf = (r) => (Date.parse(r.timestamp ?? "") || 0) / 1000;
 
@@ -62,7 +64,7 @@ function typed(content) {
   for (const b of blocks) {
     if (b?.type === "image") out.push("[image]");
     if (b?.type !== "text") continue;
-    const text = (b.text ?? "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
+    const text = unpaste((b.text ?? "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")).trim();
     if (!text || SKIP.test(text)) continue;
     const command = tag(text, "command-name");
     const bash = tag(text, "bash-input");

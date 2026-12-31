@@ -10,11 +10,13 @@ import { basename, dirname, join } from "node:path";
 
 const ROOT = join(homedir(), ".claude", "projects");
 const CACHE = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "herdr-jj-sessions.json");
-const VERSION = 2;
+const VERSION = 3;
 const HEAD = 131072;
 const TAIL = 65536;
 const CHUNK = 4 << 20;
 const KEEP = 20;
+// Claude Code wraps a pasted text in tags, as it does a longer one the chat view sends.
+const unpaste = (text) => text.replace(/\n*<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">\n*/g, "\n\n$2\n\n");
 const COMMAND = /<command-name>([\s\S]*?)<\/command-name>/;
 const NAME = String.raw`([A-Za-z0-9._/][A-Za-z0-9._/-]*)`;
 const FLAGS = String.raw`(?:(?:-r|--revision|--to|--from|-t|-f)[ =][^ "\\]+ |-B |--allow-backwards )*`;
@@ -68,7 +70,7 @@ function scan(path, size) {
     cwd ||= r.cwd || null;
     if (prompt || r.type !== "user" || r.isMeta || r.isSidechain) continue;
     for (let text of texts(r)) {
-      text = text.trim();
+      text = unpaste(text).trim();
       const match = text.match(COMMAND);
       if (match) command ||= match[1].trim();
       else if (text && !text.startsWith("<")) {

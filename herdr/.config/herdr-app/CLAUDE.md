@@ -229,6 +229,8 @@ request the chat couldn't read.
   prompts, then only what's added (`from`); while Claude works one call at a time waits there for more
   (`wait`), so nothing polls. A session just moved to the background has no transcript until something is said in
   it: until then it reads the one before (`was`). It keeps a copy of `prompt()`, `SKIP` and `what()` from jj-sessions' `peek.mjs`.
+  Claude Code wraps pasted text in `<pasted_content>` tags, and `hc send` pastes: every script here that reads
+  prompts takes them off (`unpaste`).
 - **The reply being written** comes from the herdr-status Claude Code mod (`chat.ts` in
   `claude/.claude/mods/herdr-status`): `~/.cache/herdr-chat/<terminal>/live.json`, written only while the
   waiting `chat.mjs` keeps `want` beside it fresh. Not in `~/.cache/herdr-claude`, which jj-limits redraws on.
@@ -237,6 +239,9 @@ request the chat couldn't read.
   terminal's own dialog, read off its screen (`ask.js`, `hc read`), and a click presses the option's number
   there after checking that the dialog is still the same.
 - **Sending** is `hc send` without `HC_TERMINAL_ID` (`hcAs`): with it `hc` marks the message as one from that agent.
+  A message has a bubble of its own until the transcript has it (`sent.js`), which Claude may have changed: spaces
+  aren't compared, one that comes in settles those sent before it, and a prompt that's none of them the oldest.
+  One Claude has been idle without for 15 s says so.
 - **Slash commands** (`commands.js`): a "/" lists the session's commands and skills, from the herdr-status mod
   (`commands.ts`, `commands.json` beside `live.json`; for a Claude without it, another one's list on that
   machine). What one prints is in the transcript, colors and all: `ansi.js`, a copy of jj-workspace's. One that

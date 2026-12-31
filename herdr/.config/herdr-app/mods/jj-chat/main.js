@@ -18,6 +18,7 @@ import { area, frame, heightOf, hold, holdOf, isShown, keepSplits, look, paneOf,
 import { blockRow, blocksOf, bubble, callDetail, markdown } from "./rows.js";
 import { hcAs, localOf, machineOf, readChat, sessionIn, tilde } from "./session.js";
 import { chatSettings } from "./settings.js";
+import { lose, settle } from "./sent.js";
 
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 const PAGE = 80; // blocks drawn, and as many more for each "Show earlier"
@@ -26,9 +27,6 @@ const WAIT = 20000;
 // What's known of each session, kept past a reload of the layout: { path, start, offset, items,
 // tools, results, live, sent, page, more, error, scroll, draft, folds, reader }.
 const memory = {};
-
-// Claude Code takes a pasted path to an image as the image, and has "[Image #1]" in its place.
-const isSame = (sent, said) => sent.trim() === said.trim() || (/\[Image #\d+\]/.test(said) && /\.(?:png|jpe?g|gif|webp)\b/i.test(sent));
 
 const isClaude = (a) => a?.app === "claude-code" || a?.program?.key === "claude";
 
@@ -291,7 +289,7 @@ export default class Chat extends View {
       m.ids.add(it.id);
       fresh.push(it);
       if (it.k === "tool") m.tools.push(it);
-      if (it.k === "prompt") m.sent = m.sent.filter((s) => !isSame(s.text, it.text) || it.at * 1000 < s.at - 5000);
+      if (it.k === "prompt") m.sent = settle(m.sent, it);
     }
     m.items = front ? [...fresh, ...m.items] : [...m.items, ...fresh];
     if (data.path) m.path = data.path;
@@ -329,12 +327,15 @@ export default class Chat extends View {
     cx.spawn(async (cx) => {
       let seen = null;
       let busyAt = 0;
+      let idleSince = Date.now();
       try {
         while (live()) {
           const t = terminals().find((x) => x.address === address);
           const status = this.status(address);
           const now = `${status} ${t?.turn}`;
-          if (status === "working" || status === "blocked" || m.sent.some((s) => !s.error)) busyAt = Date.now();
+          if (status === "working" || status === "blocked" || m.sent.some((s) => !s.error && !s.lost)) busyAt = Date.now();
+          if (status === "working" || status === "blocked") idleSince = Date.now();
+          if (lose(m.sent, idleSince)) cx.notify();
           const busy = Date.now() - busyAt < 4000;
           if (m.offset !== null && !busy && now === seen) {
             await cx.sleep(250);
@@ -453,7 +454,9 @@ export default class Chat extends View {
       const shown = entry.command && this.showScreen(t.address, m, entry, cx);
       let error;
       try {
-        error = await hcAs(["send", t.address, "--", text]);
+        // Just after Claude starts hc may type nothing yet, and says so.
+        do error = await hcAs(["send", t.address, "--", text]);
+        while (/ is still starting/.test(error) && Date.now() - entry.at < 30000);
       } catch (e) {
         error = String(e?.message ?? e);
       }
@@ -466,6 +469,7 @@ export default class Chat extends View {
         }
       } else {
         m.failed = "";
+        entry.done = Date.now();
         // A command may leave no prompt in the transcript, so its bubble goes by itself.
         if (entry.command) {
           await shown;
@@ -647,7 +651,7 @@ export default class Chat extends View {
       ...(earlier ? [earlier] : []),
       ...blocks.map((b) => blockRow(this, b, m, t, cfg, working || status === "blocked")),
       ...(live ? [div().w_full().px(8).py(3).child(markdown("live", live, t, cfg))] : []),
-      ...(m?.sent ?? []).map((x, i) => div().w_full().pt(10).pb(4).opacity(0.65).child(bubble(`sent-${i}`, x.text, t, cfg, x.error || (x.queued ? "Queued" : "Sending…")))),
+      ...(m?.sent ?? []).map((x, i) => div().w_full().pt(10).pb(4).opacity(0.65).child(bubble(`sent-${i}`, x.text, t, cfg, x.error || (x.lost ? "Not in the conversation: see Claude's prompt in the terminal" : x.queued ? "Queued" : "Sending…")))),
       ...(doing ? [h_flex().w_full().h(28).px(8).gap(8).items_center().text_size(cfg.size - 1.5).text_color(t.dim)
         .child(svg(icon("spinner")).size(12).flex_none().text_color(t.working).spin(900)).child(div().flex_1().min_w(0).truncate().child(doing))] : []),
       div().h(1).w_full().flex_none(),
