@@ -109,12 +109,16 @@ function toolsRow(view, b, m, t, cfg, running) {
     .when(images.length > 0, (el) => el.child(pictures(view, `i-${b.id}`, images, t, cfg)));
 }
 
+const goBack = (view, b, t) => div().id(`back-${b.id}`).size(26).flex_none().flex().items_center().justify_center().rounded(8).tooltip("Go back to before this message").cursor_pointer()
+  .hover((s) => s.bg(t.hover)).opacity(view.over === b.id ? 1 : 0).on_click((_e, cx) => view.goBack(b.id, cx)).child(svg("mods/jj-chat/undo.svg").size(14).text_color(t.muted));
+
 // What you asked, its images over it; the marks where they were pasted only in the middle of the text.
 function promptRow(view, b, t, cfg) {
   const text = b.images ? b.text.replace(/^(?:\s*\[Image #\d+\])+\s*|\s*(?:\[Image #\d+\]\s*)+$/g, "") : b.text;
-  return v_flex().w_full().pt(10).pb(4).gap(6)
+  return v_flex().id(`q-${b.id}`).w_full().pt(10).pb(4).gap(6)
     .when(Boolean(b.images), (el) => el.child(imageRow(view, `i-${b.id}`, b.images ?? [], t, cfg, { height: 170, end: true })))
-    .when(Boolean(text), (el) => el.child(bubble(`p-${b.id}`, text, t, cfg)));
+    .when(Boolean(text), (el) => el.child(bubble(`p-${b.id}`, text, t, cfg, null, view.canGoBack(b) && goBack(view, b, t))))
+    .on_hover((over, cx) => { view.over = over ? b.id : view.over === b.id ? null : view.over; cx.notify(); });
 }
 
 // A single newline is a line break here, as in the terminal, where Markdown joins the lines.
@@ -134,10 +138,10 @@ function broken(text) {
 
 export const markdown = (id, text, t, cfg) => TextView.markdown(id, broken(text)).selectable(true).raw_html(false).text_size(cfg.size).line_height(`${Math.round(cfg.size * 1.6)}px`).text_color(t.foreground);
 
-export function bubble(id, text, t, cfg, note) {
+export function bubble(id, text, t, cfg, note, beside) {
   return v_flex().w_full().items_end().gap(4)
-    .child(div().id(id).max_w(Math.round(cfg.width * 0.82)).px(15).py(10).rounded(16).bg(t.raised).text_size(cfg.size).line_height(`${Math.round(cfg.size * 1.55)}px`).text_color(t.foreground)
-      .child(text))
+    .child(h_flex().w_full().justify_end().items_center().gap(6).when(Boolean(beside), (el) => el.child(beside)).child(div().id(id).min_w(0).max_w(Math.round(cfg.width * 0.82)).px(15).py(10).rounded(16).bg(t.raised).text_size(cfg.size).line_height(`${Math.round(cfg.size * 1.55)}px`).text_color(t.foreground)
+      .child(text)))
     .when(Boolean(note), (el) => el.child(div().pr(6).text_size(11).text_color(t.dim).child(note)));
 }
 

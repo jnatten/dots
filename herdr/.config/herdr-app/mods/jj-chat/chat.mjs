@@ -3,14 +3,19 @@
 // `node chat.mjs '<json>'`, or its source through `node --input-type=module -e "$src" '<json>'`:
 //   { sid, path? }                     its end: the last prompts and what followed them
 //   { sid, path, from }                what was written since byte `from`
-//   { sid, path, before }              the piece ending at byte `before` ("Show earlier")
+//   { sid, path, before, tip }         the piece ending at byte `before` ("Show earlier"), `tip` as it came with it
 //   { …, from, wait, terminal, live? } waits up to `wait` ms for more of it, or (with live) for the
 //                                      reply being written (live.json) to be newer than `live`
+//   { sid, path, prompts }             { prompts }: those it can go back to, { id, at, text, said }
+//                                      each, said being whether Claude has answered it
+//   { sid, path, terminal, undo, since } notes that it went back to before prompt `undo`, unless Claude
+//                                      has since `since`: { text, images }, what that prompt said
+// `last` with `from` is the last prompt shown: if that's no longer in the conversation, it's read anew (`again`).
 // `was` with any of them is the session it goes on from (moved to the background), read while it has no
 // transcript of its own, which it gets once something is said in it.
 // `images` with any of them is the folder to write the images to, or true for LIVE/images: a prompt or
 // result then has `images`, { file, w, h } each.
-// Prints { path, start, offset, items, live } or { error }: items in order, { k: "prompt" | "text" |
+// Prints { path, start, tip, offset, items, mark, live } or { error }: items in order, { k: "prompt" | "text" |
 // "note", id, at, text }, { k: "tool", id, at, name, what, input } and { k: "result", id, … } for
 // the tool call with that id. live is what the herdr-status Claude Code mod says of the reply being
 // written; it writes it only while `want` beside it is fresh, which waiting here keeps so.
@@ -57,7 +62,7 @@ function find(id) {
   return path;
 }
 
-function typed(content) {
+function typed(content, most = TEXT) {
   const blocks = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
   if (blocks.some((b) => b?.type === "tool_result")) return null;
   const out = [];
@@ -72,7 +77,7 @@ function typed(content) {
     else if (bash) out.push(`! ${bash}`);
     else out.push(text);
   }
-  return out.length ? cap(out.join("\n\n"), TEXT) : null;
+  return out.length ? cap(out.join("\n\n"), most) : null;
 }
 
 // What you typed in a record: a prompt, or one queued while Claude worked, which it reads mid-turn.
@@ -184,15 +189,74 @@ function resultOf(b, r) {
   return { ...out, out: ends(plain(textOf(b.content).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")), OUTPUT) };
 }
 
-const WORTH = ['"type":"user"', '"type":"assistant"', '"queued_command"', '"local_command"', '"compact_boundary"'];
-
 function parse(line) {
-  if (!WORTH.some((w) => line.includes(w))) return null;
+  if (!line.includes('"uuid":"')) return null;
   try {
-    return JSON.parse(line);
+    const r = JSON.parse(line);
+    return r.uuid && !r.isSidechain ? r : null;
   } catch {
     return null;
   }
+}
+
+const records = (lines) => lines.map((l) => ({ at: l.at, r: parse(l.text) })).filter((x) => x.r);
+// Its images are apart from it, with "[Image #1]" where they were pasted.
+const unmarked = (text) => text.split("\n\n").filter((s) => s !== "[image]").join("\n\n");
+const parentOf = (r) => r.parentUuid ?? r.logicalParentUuid ?? null;
+const asks = (r) => r.type !== "system" && prompt(r) !== null;
+
+// Going back to an earlier message (esc esc) takes nothing out of the transcript: the next record just goes on
+// from an older one. Until there is one, back.json says so, beside live.json: { sid, at, keep, cleared },
+// `keep` the last record kept, from the herdr-status mod's chat.ts, or from here (undo) for a Claude without it.
+// Back before the first message `keep` is null, and the next one goes on from what was there all the same: what's
+// from before `cleared`, when that last was, isn't in the conversation.
+function markOf(sid) {
+  let mark = null;
+  let cleared = 0;
+  for (const name of stamp(LIVE) ? readdirSync(LIVE) : []) {
+    try {
+      const said = JSON.parse(readFileSync(join(LIVE, name, "back.json"), "utf8"));
+      if (said.sid !== sid) continue;
+      if (said.at > (mark?.at ?? 0)) mark = said;
+      cleared = Math.max(cleared, said.cleared ?? 0);
+    } catch {}
+  }
+  return mark && { ...mark, cleared };
+}
+
+// Where the conversation ends now: its last record, or the last one kept.
+function tipOf(read, mark) {
+  const last = read.at(-1)?.r;
+  return mark && (!last || mark.at >= (Date.parse(last.timestamp ?? "") || 0)) ? mark.keep : last?.uuid;
+}
+
+// The records still in the conversation that ends with `tip`: not a prompt it doesn't lead back to, nor what
+// followed that one. Other records beside its line are, as of tool calls made at once. null when that takes
+// records from further back, which `whole` says there are none of: what can't be told then stays.
+function living(read, tip, whole) {
+  const at = new Map(read.map((x, i) => [x.r.uuid, i]));
+  const on = new Set();
+  let from = 0;
+  let i = at.get(tip);
+  if (tip === null) return [];
+  if (i === undefined) return whole ? read : null;
+  while (i !== undefined) {
+    on.add(i);
+    const parent = parentOf(read[i].r);
+    const next = parent === null ? undefined : at.get(parent);
+    if (next === undefined && (parent !== null || read[i].r.subtype === "compact_boundary")) {
+      if (!whole && read.slice(0, i).some((x) => asks(x.r))) return null;
+      from = i;
+    }
+    i = next < i ? next : undefined;
+  }
+  let gone = false;
+  return read.filter((x, n) => {
+    if (n < from) return true;
+    if (on.has(n)) gone = false;
+    else if (asks(x.r)) gone = true;
+    return !gone;
+  });
 }
 
 // What a slash command printed.
@@ -203,7 +267,7 @@ function printed(text, id, at) {
 }
 
 function itemsOf(r) {
-  if (!r || r.isSidechain) return [];
+  if (!r) return [];
   const at = atOf(r);
   const id = r.uuid ?? `${at}`;
   if (r.type === "system") {
@@ -211,13 +275,13 @@ function itemsOf(r) {
     if (r.subtype !== "local_command" || r.isMeta) return [];
     // The herdr-status mod names sessions with /rename: its output says so.
     const ran = typed(r.content ?? "");
-    if (ran) return /^\/rename\b/.test(ran) ? [] : [{ k: "prompt", id, at, text: ran }];
+    if (ran) return /^\/rename\b/.test(ran) ? [] : [{ k: "prompt", id, at, text: ran, local: true }];
     return printed(r.content ?? "", id, at);
   }
   const text = prompt(r);
   if (text) {
     const images = imagesOf(r.message?.content ?? r.attachment?.prompt);
-    return [{ k: "prompt", id, at, ...(images.length ? { text: text.split("\n\n").filter((s) => s !== "[image]").join("\n\n"), images } : { text }) }];
+    return [{ k: "prompt", id, at, ...(images.length ? { text: unmarked(text), images } : { text }) }];
   }
   if (r.type === "user" && !r.isMeta && typeof r.message?.content === "string") return printed(r.message.content, id, at);
   const blocks = Array.isArray(r.message?.content) ? r.message.content : [];
@@ -263,27 +327,76 @@ function linesIn(path, from, to, skipFirst = false) {
   return { lines, offset: from + at };
 }
 
-// The last PROMPTS prompts before byte `to` and what followed them, reading twice as far back each
-// time until they turn up (at MOST bytes it settles for what it has).
-function back(path, to) {
+// Reads the end of what's before byte `to`, twice as far back each time until `enough` makes something of it
+// (at MOST bytes, and where the conversation starts, it's told that's all: `whole`).
+function further(path, to, mark, enough) {
   for (let size = PIECE; ; size *= 2) {
     const from = Math.max(0, to - size);
     const { lines, offset } = linesIn(path, from, to, from > 0);
-    const read = lines.map((l) => ({ at: l.at, r: parse(l.text) })).filter((x) => x.r);
-    const asked = read.filter((x) => !x.r.isSidechain && prompt(x.r));
-    const enough = asked.length >= PROMPTS;
-    if (!enough && from > 0 && size < MOST) continue;
-    const start = enough ? asked[asked.length - PROMPTS].at : from === 0 ? 0 : (asked[0]?.at ?? lines[0]?.at ?? from);
-    return { start, offset, items: read.filter((x) => x.at >= start).flatMap((x) => itemsOf(x.r)) };
+    const all = records(lines);
+    const read = mark?.cleared ? all.filter((x) => atOf(x.r) * 1000 > mark.cleared) : all;
+    const first = from === 0 || read.length < all.length;
+    const found = enough(read, first || size >= MOST, first ? 0 : (lines[0]?.at ?? from), offset);
+    if (found) return found;
   }
 }
 
-function since(path, from) {
+// The last PROMPTS prompts before byte `to` and what followed them.
+function back(path, to, mark, tip = undefined) {
+  return further(path, to, mark, (read, whole, first, offset) => {
+    const kept = living(read, tip === undefined ? tipOf(read, mark) : tip, whole);
+    const asked = kept?.filter((x) => prompt(x.r));
+    const enough = asked?.length >= PROMPTS;
+    if (!kept || (!enough && !whole)) return null;
+    const start = enough ? asked[asked.length - PROMPTS].at : first === 0 ? 0 : (asked[0]?.at ?? first);
+    const shown = kept.filter((x) => x.at >= start);
+    return { start, tip: shown.length ? parentOf(shown[0].r) : undefined, offset, items: shown.flatMap((x) => itemsOf(x.r)) };
+  });
+}
+
+function since(path, from, last, mark) {
   const size = statSync(path).size;
   // Rewritten shorter: from the end again.
-  if (size < from) return { ...back(path, size), again: true };
+  if (size < from) return { ...back(path, size, mark), again: true };
   const { lines, offset } = linesIn(path, from, size);
-  return { offset, items: lines.flatMap((l) => itemsOf(parse(l.text))) };
+  const read = records(lines);
+  if (!last || !read.some((x) => asks(x.r))) return { offset, items: read.flatMap((x) => itemsOf(x.r)) };
+  return further(path, offset, mark, (all, whole) => {
+    const had = all.some((x) => x.r.uuid === last);
+    const kept = had || whole ? living(all, tipOf(all, mark), whole) : null;
+    if (!kept) return null;
+    if (had && !kept.some((x) => x.r.uuid === last)) return { ...back(path, size, mark), again: true };
+    return { offset, items: kept.filter((x) => x.at >= from).flatMap((x) => itemsOf(x.r)) };
+  });
+}
+
+// Those since the last compaction, as Claude's own list has them.
+function prompts(path, mark) {
+  return further(path, statSync(path).size, mark, (read, whole) => {
+    const kept = living(read, tipOf(read, mark), whole);
+    const from = kept ? kept.findLastIndex((x) => x.r.subtype === "compact_boundary") : -1;
+    if (!kept || (from === -1 && !whole)) return null;
+    const list = [];
+    for (const { r } of kept.slice(from + 1)) {
+      if (asks(r)) list.push({ id: r.uuid, at: atOf(r), text: cap(unmarked(prompt(r)), 400) || "[Image]", said: false });
+      else if (r.type === "assistant" && list.length && itemsOf(r).length) list.at(-1).said = true;
+    }
+    return list;
+  });
+}
+
+function undo(path, { sid, terminal, undo: id, since: when }) {
+  const mark = markOf(sid);
+  const r = further(path, statSync(path).size, null, (read, whole) => read.find((x) => x.r.uuid === id)?.r ?? (whole ? {} : null));
+  if (!r.uuid) return { error: "That message isn't in the conversation." };
+  if (!(mark?.at >= when)) {
+    const at = Date.now();
+    const keep = parentOf(r);
+    mkdirSync(join(LIVE, terminal), { recursive: true });
+    writeFileSync(join(LIVE, terminal, "back.json"), JSON.stringify({ sid, at, keep, cleared: keep === null ? at : mark?.cleared }));
+  }
+  const content = r.message?.content ?? r.attachment?.prompt;
+  return { text: unmarked(typed(content, Infinity)), images: Array.isArray(content) && content.some((b) => b?.type === "image") };
 }
 
 // What "/" offers in a terminal's session, from the herdr-status Claude Code mod (commands.ts). For a
@@ -337,9 +450,12 @@ async function main() {
   const next = own ? null : join(dirname(path), `${ask.sid}.jsonl`);
   const dir = ask.terminal && /^\w+$/.test(ask.terminal) ? join(LIVE, ask.terminal) : null;
   const livePath = dir && join(dir, "live.json");
+  if (ask.prompts) return { prompts: prompts(path, markOf(ask.sid)) };
+  if (ask.undo) return dir ? undo(path, ask) : { error: "No terminal." };
   if (ask.wait) {
     const until = Date.now() + ask.wait;
     let wanted = 0;
+    const marked = dir ? stamp(join(dir, "back.json")) : 0;
     while (Date.now() < until) {
       if (dir && Date.now() - wanted > 5000) {
         wanted = Date.now();
@@ -347,14 +463,15 @@ async function main() {
         writeFileSync(join(dir, "want"), "");
         sweep();
       }
-      if ((next && stamp(next)) || statSync(path).size !== ask.from || (ask.live != null && livePath && stamp(livePath) > ask.live)) break;
+      if ((next && stamp(next)) || statSync(path).size !== ask.from || (ask.live != null && livePath && stamp(livePath) > ask.live) || (dir && stamp(join(dir, "back.json")) !== marked)) break;
       await sleep(80);
     }
   }
   if (next && stamp(next)) path = next;
   const size = statSync(path).size;
   const other = ask.from != null && ask.path && ask.path !== path;
-  const read = ask.before != null ? back(path, Math.min(ask.before, size)) : ask.from != null && !other ? since(path, ask.from) : { ...back(path, size), ...(other && { again: true }) };
+  const mark = markOf(ask.sid);
+  const read = ask.before != null ? back(path, Math.min(ask.before, size), mark, ask.tip) : ask.from != null && !other ? since(path, ask.from, ask.last, mark) : { ...back(path, size, mark), ...(other && { again: true }) };
   let live = null;
   if (livePath && ask.before == null) {
     try {
@@ -364,7 +481,7 @@ async function main() {
       else live = { stamp: at };
     } catch {}
   }
-  return { path, ...read, live };
+  return { path, ...read, mark: mark?.at ?? 0, live };
 }
 
 process.stdout.write(JSON.stringify(await main().catch((e) => ({ error: String(e?.message ?? e) }))));

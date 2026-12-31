@@ -5,7 +5,8 @@
 // always; this draws its transcript (chat.mjs, by session.js) and, while it writes, the reply so far
 // (live.json, from the herdr-status Claude Code mod's chat.ts). A permission request shows as a card
 // with the terminal dialog's own options (ask.js); other questions bring up the terminal, as does a
-// command that opens a screen there, until that closes.
+// command that opens a screen there, until that closes. Esc stops Claude, and twice goes back to an earlier
+// message (goback.js), by Claude's own dialog in the terminal (rewind.js).
 // How it looks is shared("jj-chat") (settings.js), from the sliders dialog's Chat tab.
 
 import { View, div, svg } from "gpui-kit";
@@ -13,8 +14,10 @@ import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState, VirtualListScrol
 import { agents, appHome, exec, hc, home, props, readTextFile, run, settings, shared, terminals, theme, watchFolder, window } from "herdr";
 import { askedCall, dialogIn, inTerminal, sameDialog } from "./ask.js";
 import { commandList, matching, promptBoxIn, typedCommand } from "./commands.js";
+import { backPanel } from "./goback.js";
 import { prepare } from "./images.js";
 import { area, frame, heightOf, hold, holdOf, isShown, keepSplits, look, paneOf, seen, terminalOf } from "./place.js";
+import * as rewind from "./rewind.js";
 import { blockRow, blocksOf, bubble, callDetail, markdown } from "./rows.js";
 import { hcAs, localOf, machineOf, readChat, sessionIn, tilde } from "./session.js";
 import { chatSettings } from "./settings.js";
@@ -23,6 +26,7 @@ import { lose, settle } from "./sent.js";
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 const PAGE = 80; // blocks drawn, and as many more for each "Show earlier"
 const WAIT = 20000;
+const TWICE = 800; // for the second esc
 
 // What's known of each session, kept past a reload of the layout: { path, start, offset, items,
 // tools, results, live, sent, page, more, error, scroll, draft, folds, reader }.
@@ -52,14 +56,8 @@ export default class Chat extends View {
     this.input = TextareaState.new({ placeholder: "Message Claude, or / for commands", rows: 1 });
     this.input.set_auto_grow(1, 12);
     this.listed = VirtualListScrollHandle.new();
-    this.input.on("change", (_e, cx) => {
-      const text = this.input.value();
-      if (this.key) Object.assign(this.of(this.key), { failed: "", draft: text });
-      this.at = null;
-      if (typedCommand(text) === null) this.closed = false;
-      if (text.startsWith("/")) this.loadCommands(cx);
-      cx.notify();
-    });
+    this.backed = VirtualListScrollHandle.new();
+    this.input.on("change", (_e, cx) => this.edited(cx));
     this.input.on("focus", () => { this.typing = true; });
     this.input.on("blur", () => { this.typing = false; });
     this.input.on("submit", (e, cx) => { if (!e?.shift) this.send(cx); });
@@ -86,6 +84,16 @@ export default class Chat extends View {
     cx.timer.every(60, (cx) => this.tick(cx));
   }
 
+  edited(cx) {
+    const text = this.input.value();
+    if (this.key) Object.assign(this.of(this.key), { failed: "", note: "", draft: text });
+    if (this.back && text !== this.back.typed) this.leaveBack(cx);
+    this.at = null;
+    if (typedCommand(text) === null) this.closed = false;
+    if (text.startsWith("/")) this.loadCommands(cx);
+    cx.notify();
+  }
+
   // The pane's Claude, while it shows as a chat: null when its terminal does.
   terminal(now = look()) {
     const p = shared("chat.on") ? paneOf(now, props()?.pane) : null;
@@ -102,7 +110,7 @@ export default class Chat extends View {
     if (!how) return false;
     if (how.asked) return agent.status === "blocked";
     if (how.screen) return agent.status !== "blocked";
-    return how.turn === undefined || agent.status !== "working" || t.turn === how.turn;
+    return how.turn === undefined || t.turn === how.turn;
   }
 
   status(address, now) {
@@ -117,6 +125,7 @@ export default class Chat extends View {
     if (!p) return;
     const t = this.terminal(now);
     if (!t && shared("chat.on")) this.endHold(now, terminalOf(now, p), cx);
+    else if (t && holdOf(t.address) && !holdOf(t.address).screen) hold(t.address, null);
     const sid = t && sessionIn(t)?.sid;
     const key = sid ? `${machineOf(t.address) ?? ""}/${sid}` : null;
     const shown = Boolean(t) && isShown(now, p);
@@ -129,6 +138,7 @@ export default class Chat extends View {
       this.key = key;
       this.address = t?.address;
       this.card = null;
+      if (this.back) this.leaveBack(cx);
       if (along) this.of(key).draft = text;
       else this.input.set_value(key ? this.of(key).draft : "");
       cx.notify();
@@ -212,6 +222,12 @@ export default class Chat extends View {
   }
 
   moveTo(by, cx) {
+    if (this.back) {
+      const { stage, prompts, options, at, pick } = this.back;
+      if (stage === "pick") this.backed.scroll_to_item(this.back.at = Math.min(Math.max(at + by, 0), prompts.length - 1));
+      if (stage === "options") this.back.pick = (pick + by + options.length + 1) % (options.length + 1);
+      return cx.notify();
+    }
     const now = this.commandsNow();
     if (!now) return;
     this.at = (Math.max(now.at, by > 0 ? -1 : 0) + by + now.found.length) % now.found.length;
@@ -293,7 +309,7 @@ export default class Chat extends View {
     }
     m.items = front ? [...fresh, ...m.items] : [...m.items, ...fresh];
     if (data.path) m.path = data.path;
-    if (data.start != null && (front || m.offset === null || data.again)) m.start = data.start;
+    if (data.start != null && (front || m.offset === null || data.again)) Object.assign(m, { start: data.start, tip: data.tip });
     if (!front) m.offset = data.path ? data.offset : null;
     return data.items.length > 0;
   }
@@ -337,18 +353,24 @@ export default class Chat extends View {
           if (status === "working" || status === "blocked") idleSince = Date.now();
           if (lose(m.sent, idleSince)) cx.notify();
           const busy = Date.now() - busyAt < 4000;
-          if (m.offset !== null && !busy && now === seen) {
+          if (m.offset !== null && !busy && now === seen && !m.redo) {
             await cx.sleep(250);
             continue;
           }
           seen = now;
           try {
             const ask = { sid, was: sessionIn(t)?.was, path: m.path, terminal };
-            if (m.offset !== null) Object.assign(ask, { from: m.offset }, busy && { wait: status === "working" ? WAIT : 2000, ...(on && { live: m.live?.stamp ?? 0 }) });
-            else if (busy) ask.wait = 1000;
+            const anew = m.redo;
+            m.redo = false;
+            if (m.offset !== null && !anew) Object.assign(ask, { from: m.offset, last: m.items.findLast((it) => it.k === "prompt" && !it.local)?.id }, busy && { wait: status === "working" ? WAIT : 2000, ...(on && { live: m.live?.stamp ?? 0 }) });
+            else if (busy && !anew) ask.wait = 1000;
             const first = m.offset === null;
             const data = await readChat(ask, on);
-            const more = this.take(m, data);
+            // Gone back to an earlier message meanwhile: what's shown may be gone.
+            if (anew) data.again = true;
+            else if (m.mark !== undefined && data.mark !== undefined && data.mark !== m.mark) m.redo = true;
+            m.mark = data.mark ?? m.mark;
+            const more = this.take(m, data) || anew;
             this.prepareImages(data, on, cx);
             if (on && data.live && data.live.stamp !== m.live?.stamp) m.live = data.live;
             m.ready = true;
@@ -385,6 +407,12 @@ export default class Chat extends View {
             m.live = said.sid === sid ? said : null;
             cx.notify();
           }
+          const back = await readTextFile(`${dir}/back.json`).catch(() => "");
+          if (back && back !== m.backText) {
+            m.backText = back;
+            const said = JSON.parse(back);
+            if (said.sid === sid && m.mark !== undefined && said.at !== m.mark) m.redo = true;
+          }
           await watch;
         } catch {
           await cx.sleep(300);
@@ -410,7 +438,7 @@ export default class Chat extends View {
     const sid = this.key.slice(this.key.indexOf("/") + 1);
     cx.spawn(async (cx) => {
       try {
-        const data = await readChat({ sid, was: sessionIn(t)?.was, path: m.path, before: m.start }, machineOf(t.address));
+        const data = await readChat({ sid, was: sessionIn(t)?.was, path: m.path, before: m.start, tip: m.tip }, machineOf(t.address));
         this.take(m, data, true);
         this.prepareImages(data, machineOf(t.address), cx);
         m.page += PAGE;
@@ -433,6 +461,7 @@ export default class Chat extends View {
   }
 
   send(cx) {
+    if (this.back) return this.chooseBack(cx);
     const t = this.terminal();
     const list = this.commandsNow();
     const text = list && list.at >= 0 ? `/${list.found[list.at].name}` : this.input.value().replace(/\s+$/, "");
@@ -444,6 +473,10 @@ export default class Chat extends View {
       m.failed = "Answer Claude's request first.";
       return cx.notify();
     }
+    if (/^\s*\/(?:rewind|checkpoint)$/.test(text) && this.key) {
+      this.input.set_value("");
+      return this.goBack(null, cx);
+    }
     const entry = { text, at: Date.now(), queued: this.status(t.address) === "working", command: /^\s*\/[\w:-]+(?:\s|$)/.test(text) };
     m.sent.push(entry);
     this.input.set_value("");
@@ -454,6 +487,7 @@ export default class Chat extends View {
       const shown = entry.command && this.showScreen(t.address, m, entry, cx);
       let error;
       try {
+        await this.closing;
         // Just after Claude starts hc may type nothing yet, and says so.
         do error = await hcAs(["send", t.address, "--", text]);
         while (/ is still starting/.test(error) && Date.now() - entry.at < 30000);
@@ -480,16 +514,190 @@ export default class Chat extends View {
     });
   }
 
+  // Esc as in the terminal: closes what's open here, else stops Claude, and twice goes back to an earlier message.
+  escape(cx) {
+    if (this.back) return this.leaveBack(cx);
+    if (this.commandsNow()) {
+      this.closed = true;
+      return cx.notify();
+    }
+    const t = this.terminal();
+    if (!t || !this.key || this.stopping) return;
+    if (this.isBusy(t.address)) return this.stop(cx);
+    if (Date.now() < (this.once ?? 0)) return this.goBack(null, cx);
+    this.once = Date.now() + TWICE;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(TWICE + 20);
+      cx.notify();
+    });
+  }
+
+  isBusy(address) {
+    return ["working", "blocked"].includes(this.status(address));
+  }
+
+  // A terminal as rewind.js works it.
+  hands(address, cx) {
+    return {
+      read: async () => (await hc(["read", address])).stdout,
+      keys: (...names) => hcAs(["keys", address, ...names]),
+      type: (text) => hcAs(["send", address, "--", text]),
+      interrupt: () => hcAs(["interrupt", address]),
+      sleep: (ms) => cx.sleep(ms),
+    };
+  }
+
+  askAbout(key, m, address, what) {
+    const t = terminals().find((x) => x.address === address);
+    return readChat({ sid: key.slice(key.indexOf("/") + 1), was: sessionIn(t)?.was, path: m.path, terminal: localOf(address), ...what }, machineOf(address));
+  }
+
   stop(cx) {
     const t = this.terminal();
-    if (!t || this.status(t.address) !== "working" || this.stopping) return;
+    if (!t || !this.isBusy(t.address) || this.stopping) return;
+    const [key, address, from] = [this.key, t.address, Date.now()];
     this.stopping = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      await hcAs(["interrupt", t.address]).catch(() => "");
+      try {
+        const term = this.hands(address, cx);
+        await rewind.stop(term);
+        while (this.isBusy(address) && Date.now() - from < 5000) await cx.sleep(50);
+        await cx.sleep(200);
+        // Stopped before it said anything, Claude takes the message back into its prompt: it goes into this one.
+        const box = key && rewind.boxIn(await term.read());
+        if (box) {
+          const last = (await this.askAbout(key, this.of(key), address, { prompts: true })).prompts.at(-1);
+          if (last && !last.said && rewind.isBack(box, last.text)) await this.tookBack(key, address, last.id, from, cx);
+        }
+      } catch {}
       this.stopping = false;
       cx.notify();
     });
+  }
+
+  canGoBack(b) {
+    return !b.local && !this.back && !this.stopping && Boolean(this.address) && !this.isBusy(this.address);
+  }
+
+  // Lists your messages to go back to before one of them, or goes on with that one.
+  goBack(id, cx) {
+    const t = this.terminal();
+    if (!t || !this.key || this.back) return;
+    this.once = 0;
+    const m = this.of(this.key);
+    if (this.isBusy(t.address)) {
+      m.note = "Stop Claude first (esc).";
+      return cx.notify();
+    }
+    const prompts = m.items.filter((it) => it.k === "prompt" && !it.local);
+    const back = { key: this.key, address: t.address, stage: "pick", prompts, at: prompts.length - 1, typed: this.input.value() };
+    this.back = back;
+    m.note = "";
+    this.backed.scroll_to_item(back.at);
+    // Those here may not be all.
+    back.all = this.askAbout(back.key, m, back.address, { prompts: true }).then(({ prompts }) => {
+      const now = back.prompts[back.at]?.id;
+      const at = prompts.findIndex((p) => p.id === now);
+      Object.assign(back, { prompts, at: at < 0 ? prompts.length - 1 : at });
+      if (!prompts.length && this.back === back) {
+        this.back = null;
+        m.note = "There's no message to go back to yet.";
+      }
+      this.backed.scroll_to_item(back.at);
+      cx.notify();
+    });
+    back.all.catch(() => {});
+    this.input.focus();
+    if (id) this.askBack(id, cx);
+    cx.notify();
+  }
+
+  // Has Claude say what it can restore for a message.
+  askBack(id, cx) {
+    const back = this.back;
+    Object.assign(back, { stage: "opening", id });
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const term = this.hands(back.address, cx);
+      try {
+        await back.all;
+        const i = back.prompts.findIndex((p) => p.id === id);
+        if (i < 0) throw new Error("Claude can't go back to before that message: the conversation was compacted since.");
+        await this.closing;
+        if (this.back !== back) return;
+        const shown = await rewind.openFor(term, back.prompts, i);
+        if (this.back !== back) return void (await (this.closing = rewind.close(term)));
+        Object.assign(back, { stage: "options", shown, notes: shown.notes, options: shown.options.filter((o) => /^Restore /.test(o.text)), pick: 0 });
+      } catch (e) {
+        await this.failBack(back, term, e);
+      }
+      cx.notify();
+    });
+  }
+
+  // What's still open in the terminal then comes up, to go on there.
+  async failBack(back, term, e) {
+    const left = this.back !== back;
+    if (!left) this.back = null;
+    this.of(back.key).note = String(e?.message ?? e);
+    if (left) await rewind.close(term).catch(() => {});
+    else if (rewind.isOpen(await term.read().catch(() => ""))) hold(back.address, { screen: true });
+  }
+
+  chooseBack(cx) {
+    const { stage, prompts, at, options, pick } = this.back;
+    if (stage === "pick" && prompts[at]) this.askBack(prompts[at].id, cx);
+    if (stage === "options") (options[pick] ? this.restore(options[pick], cx) : this.leaveBack(cx));
+  }
+
+  restore(option, cx) {
+    const back = this.back;
+    if (back?.stage !== "options") return;
+    const from = Date.now();
+    back.stage = "going";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const term = this.hands(back.address, cx);
+      try {
+        await rewind.press(term, back.shown, option.n);
+        if (/conversation/.test(option.text)) await this.tookBack(back.key, back.address, back.id, from, cx);
+        if (this.back === back) this.back = null;
+      } catch (e) {
+        await this.failBack(back, term, e);
+      }
+      cx.notify();
+    });
+  }
+
+  // Claude has put a message back in its prompt: it goes into the input here, over what's typed there. One with
+  // images stays in the terminal, as only that prompt has them.
+  async tookBack(key, address, id, from, cx) {
+    const m = this.of(key);
+    await cx.sleep(150);
+    const { text, images } = await this.askAbout(key, m, address, { undo: id, since: from });
+    Object.assign(m, { sent: [], redo: true, stick: true });
+    if (images) return hold(address, { turn: terminals().find((x) => x.address === address)?.turn });
+    const emptied = await rewind.empty(this.hands(address, cx), text);
+    const here = this.key === key;
+    const now = [text, here ? this.input.value() : m.draft].filter((s) => s?.trim()).join("\n\n");
+    m.draft = now;
+    if (here) {
+      if (this.back) this.back.typed = now;
+      this.input.set_value(now);
+      this.input.set_selected_range({ start: text.length, end: text.length });
+      this.input.focus();
+    }
+    if (!emptied) m.note = "The message is still in Claude's prompt in the terminal too.";
+  }
+
+  leaveBack(cx) {
+    const back = this.back;
+    if (back.stage === "going") return;
+    this.back = null;
+    if (back.stage === "options") this.closing = rewind.close(this.hands(back.address, cx)).catch(() => {});
+    cx.notify();
   }
 
   // A permission request: its dialog, read off the terminal's screen once it's there. What can't be
@@ -579,6 +787,7 @@ export default class Chat extends View {
     const l = term.labels ?? {};
     const facts = [l["claude.model"], l["claude.effort"], l["claude.context"] && `${Math.round(Number(l["claude.context"]))}% context`].filter(Boolean).join(" · ");
     const working = status === "working";
+    const busy = working || status === "blocked";
     const text = this.input.value();
     const typed = text.trim().length > 0;
     const running = text.match(/^\/(\S+)\s/)?.[1];
@@ -589,15 +798,15 @@ export default class Chat extends View {
       .on_drop((e, cx) => { this.input.replace(e.paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(" ") + " "); this.input.focus(); cx.notify(); })
       .child(div().w_full().px(10).pt(6).child(Textarea.new(this.input).w_full().text_size(cfg.size).text_color(t.foreground)))
       .child(h_flex().w_full().pl(10).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(m?.failed ? t.blocked : t.dim).child(m?.failed ? `Not sent. ${m.failed}` : hint ? [hint.hint, hint.description.replace(/\s+/g, " ")].filter(Boolean).join(" · ") : facts))
-        .when(working, (el) => el.child(button("stop", "Stop (esc)", t.hover, t.foreground, (c) => div().size(9).rounded(2).bg(c), (_e, cx) => this.stop(cx))))
-        .when(!working || typed, (el) => el.child(button("send", working ? "Queue it (↵)" : "Send (↵)", typed ? t.accent : t.hover, typed ? t.accent_foreground : t.dim,
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(m?.failed || m?.note ? t.blocked : t.dim).child(m?.failed ? `Not sent. ${m.failed}` : m?.note ? m.note : this.stopping ? "Stopping…" : Date.now() < this.once ? "Esc again to go back to an earlier message" : hint ? [hint.hint, hint.description.replace(/\s+/g, " ")].filter(Boolean).join(" · ") : facts))
+        .when(busy, (el) => el.child(button("stop", "Stop (esc)", t.hover, t.foreground, (c) => div().size(9).rounded(2).bg(c), (_e, cx) => this.stop(cx))))
+        .when(!busy || typed, (el) => el.child(button("send", working ? "Queue it (↵)" : "Send (↵)", typed ? t.accent : t.hover, typed ? t.accent_foreground : t.dim,
           (c) => div().text_size(15).font_semibold().text_color(c).child("↑"), (_e, cx) => this.send(cx)))));
-    return div().w_full().relative().when(Boolean(list), (el) => el.key_context("JjChatCommands"))
+    const over = { bottom: (this.boxed ?? 90) + 6, height: Math.max(80, Math.min(330, (this.height ?? 400) - (this.boxed ?? 90) - 70)) };
+    return div().w_full().relative().when(Boolean(list || this.back), (el) => el.key_context("JjChatCommands"))
       .child(box.on_size_change((size) => { this.boxed = size.height / (settings().zoom || 1); this.wide = size.width / (settings().zoom || 1); }))
-      .when(Boolean(list), (el) => el.child(commandList(list.found, list.at, t, {
-        bottom: (this.boxed ?? 90) + 6, height: Math.max(80, Math.min(330, (this.height ?? 400) - (this.boxed ?? 90) - 70)), scroll: this.listed, pick: (c, cx) => this.complete(c, cx),
-      })));
+      .when(Boolean(this.back), (el) => el.child(backPanel(this.back, t, { ...over, scroll: this.backed, pick: (id, cx) => this.askBack(id, cx), choose: (o, cx) => this.restore(o, cx), leave: (cx) => this.leaveBack(cx) })))
+      .when(Boolean(list) && !this.back, (el) => el.child(commandList(list.found, list.at, t, { ...over, scroll: this.listed, pick: (c, cx) => this.complete(c, cx) })));
   }
 
   render() {
@@ -629,11 +838,7 @@ export default class Chat extends View {
       .on_action("jj_chat_prev", (_e, cx) => this.moveTo(-1, cx))
       .on_action("jj_chat_next", (_e, cx) => this.moveTo(1, cx))
       .on_action("jj_chat_complete", (_e, cx) => this.complete(null, cx))
-      .on_action("jj_chat_stop", (_e, cx) => {
-        if (!this.commandsNow()) return this.stop(cx);
-        this.closed = true;
-        cx.notify();
-      });
+      .on_action("jj_chat_stop", (_e, cx) => this.escape(cx));
     const root = (...children) => div().relative().size_full().child(body.children(children));
 
     const working = status === "working";

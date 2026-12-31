@@ -95,7 +95,8 @@ export function keepSplits(now, view, p, rows) {
 }
 
 // shared("chat.hold") says which terminals are up although the chat view is on, by address:
-// { turn } for a command with a screen of its own (until Claude's next turn), { asked } for a request
+// { screen } for a command with a screen of its own (until that closes), { turn } for a message with images
+// that went back into Claude's prompt (until Claude's next turn), { asked } for a request
 // the chat couldn't read (until it's answered), {} by the chat's Terminal button (until cmd-i).
 export const holdOf = (address) => shared("chat.hold")?.[address] ?? null;
 

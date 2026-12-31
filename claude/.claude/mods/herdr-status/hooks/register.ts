@@ -4,11 +4,12 @@
 // title saying what the session is about (title.ts), until the person renames it themselves,
 // and shows the model, context use, effort and folder among the footer's mode labels, beside the permission mode.
 // A session in the background finds the terminal it's shown in first (terminal.ts).
-// It also hands Herdr's chat view the reply being written (chat.ts) and the slash commands (commands.ts).
+// It also hands Herdr's chat view the reply being written and what going back to an earlier message
+// took out (chat.ts), and the slash commands (commands.ts).
 // Loaded in every session through CLAUDE_CODE_PLUGIN_DIRS in settings.json.
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import { relay } from './chat'
+import { relay, wentBack } from './chat'
 import { describe, listCommands } from './commands'
 import { findTerminal, movedOn, watchTerminal } from './terminal'
 import { renamed, retitle } from './title'
@@ -141,6 +142,13 @@ export const register: Register = on => {
       await sync($)
     }
     return ran
+  }).catch(($, e, next) => next(e))
+
+  on('session.load', async ($, e, next) => {
+    const was = await $.session.id()
+    const loaded = await next(e)
+    if (interactive && e.messages && e.id === was && 'id' in loaded && loaded.id === was) await wentBack($).catch(() => {})
+    return loaded
   }).catch(($, e, next) => next(e))
 
   on('classic.CwdChanged', async ($, e, next) => {

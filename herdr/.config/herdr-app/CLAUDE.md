@@ -242,6 +242,17 @@ request the chat couldn't read.
   A message has a bubble of its own until the transcript has it (`sent.js`), which Claude may have changed: spaces
   aren't compared, one that comes in settles those sent before it, and a prompt that's none of them the oldest.
   One Claude has been idle without for 15 s says so.
+- **Stopping** (esc, the stop button) is `rewind.js`' `stop`: with vim keys the first esc only leaves INSERT, which
+  `hc interrupt` takes for a stop. Stopped before it said anything, Claude puts the message back in its prompt, and
+  the chat moves it to its own input.
+- **Going back to an earlier message** (esc esc, /rewind, the button beside a message) is Claude's own /rewind, as
+  only that restores the code too: `goback.js` draws the messages and Claude's options, `rewind.js` finds the
+  message in the list on the terminal's screen and presses the option. When it can't, the terminal comes up with the
+  list. One with images stays in Claude's prompt, as only that has them. `hc send` can wait 5 s after
+  typing /rewind, so nothing waits for it.
+- **What was gone back from** stays in the transcript: the next message just goes on from an older record, which is
+  how `chat.mjs` leaves it out (`living`). Until there is one, `back.json` beside `live.json` says it, from the
+  herdr-status mod (`wentBack`, also for a /rewind in the terminal), or from `chat.mjs` for a Claude without it.
 - **Slash commands** (`commands.js`): a "/" lists the session's commands and skills, from the herdr-status mod
   (`commands.ts`, `commands.json` beside `live.json`; for a Claude without it, another one's list on that
   machine). What one prints is in the transcript, colors and all: `ansi.js`, a copy of jj-workspace's. One that

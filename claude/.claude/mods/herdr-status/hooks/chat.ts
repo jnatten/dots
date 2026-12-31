@@ -70,3 +70,16 @@ export async function* relay($: EngineInterface, stream: HookStream<TurnStepChun
     await put(true).catch(() => {})
   }
 }
+
+// Going back to an earlier message leaves no trace in the transcript until the next one is sent, so
+// back.json beside live.json says so: the last message kept. Before the first, that's null, and as the next
+// one looks as if it went on from what was there, `cleared` keeps when that last was.
+export async function wentBack($: EngineInterface) {
+  const [dir, sid, kept] = await Promise.all([folder($), $.session.id(), $.session.messages({ last: 1 })])
+  if (!dir || !Array.isArray(kept)) return
+  const path = `${dir}/back.json`
+  const was = JSON.parse(await $.fs.read(path).catch(() => '{}')) as { sid?: string; cleared?: number }
+  const at = Date.now()
+  const keep = kept[0]?.uuid ?? null
+  await $.fs.write(path, JSON.stringify({ sid, at, keep, cleared: keep === null ? at : was.sid === sid ? was.cleared : undefined }))
+}
