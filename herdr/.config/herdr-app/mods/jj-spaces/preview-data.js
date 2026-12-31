@@ -1,7 +1,7 @@
 // What the preview (preview.js) shows of a PR, issue or Trello card, asked of GitHub (one
 // GraphQL query) or Trello: { kind, url, title, ref, state, meta, labels, checks, blocks }.
 // blocks: the description, then comments and reviews oldest first, then a card's checklists
-// and attachments, then linked items. A block's text comes as parts: markdown, images and
+// and attachments, then linked items. A comment or review you wrote is `mine`. A block's text comes as parts: markdown, images and
 // videos. Images are downloaded into jj-cache/preview in Herdr's home (cacheImage), for image().
 
 import { appHome, exec } from "herdr";
@@ -10,14 +10,14 @@ import { graphql, stateOf, cardsIn, figmaIn, isCard, writing } from "./github.js
 import { ask, authHeader, figmaOf } from "./trello.js";
 
 const ACTOR = "author { login }";
-const COMMENTS = `comments(last: 50) { nodes { ${ACTOR} createdAt url body bodyHTML } }`;
+const COMMENTS = `comments(last: 50) { nodes { ${ACTOR} viewerDidAuthor createdAt url body bodyHTML } }`;
 const COMMON = `url number title state repository { nameWithOwner } ${ACTOR} createdAt updatedAt body bodyHTML labels(first: 10) { nodes { name color } } assignees(first: 5) { nodes { login } } milestone { title } ${COMMENTS}`;
 const CHECKS = `commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename
   ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } }
   ... on StatusContext { context state targetUrl description } } } } } } }`;
 const PR = `${COMMON} isDraft isInMergeQueue reviewDecision headRefName baseRefName mergeable mergeStateStatus additions deletions changedFiles
   closingIssuesReferences(first: 10) { nodes { url } }
-  reviews(last: 30) { nodes { ${ACTOR} state body bodyHTML submittedAt url comments(first: 20) { nodes { path line originalLine body bodyHTML diffHunk url } } } }
+  reviews(last: 30) { nodes { ${ACTOR} viewerDidAuthor state body bodyHTML submittedAt url comments(first: 20) { nodes { path line originalLine body bodyHTML diffHunk url } } } }
   ${CHECKS}`;
 const ISSUE = `${COMMON} stateReason closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { url } }`;
 
@@ -80,11 +80,11 @@ export async function fetchGithub(url) {
   if (n.milestone?.title) meta.push(n.milestone.title);
   const blocks = [{ type: "body", id: "body", author: n.author?.login ?? "ghost", at: at(n.createdAt), url: n.url, parts: partsOf(n.body || "_No description._", n.bodyHTML) }];
   const timeline = [
-    ...(n.comments?.nodes ?? []).map((c) => ({ type: "comment", id: c.url, author: c.author?.login ?? "ghost", at: at(c.createdAt), url: c.url, parts: partsOf(c.body, c.bodyHTML) })),
+    ...(n.comments?.nodes ?? []).map((c) => ({ type: "comment", id: c.url, author: c.author?.login ?? "ghost", mine: c.viewerDidAuthor, at: at(c.createdAt), url: c.url, parts: partsOf(c.body, c.bodyHTML) })),
     ...(n.reviews?.nodes ?? [])
       .filter((r) => r.body?.trim() || r.comments?.nodes?.length || r.state !== "COMMENTED")
       .map((r) => ({
-        type: "review", id: r.url, author: r.author?.login ?? "ghost", at: at(r.submittedAt), url: r.url, state: r.state, parts: r.body?.trim() ? partsOf(r.body, r.bodyHTML) : [],
+        type: "review", id: r.url, author: r.author?.login ?? "ghost", mine: r.viewerDidAuthor, at: at(r.submittedAt), url: r.url, state: r.state, parts: r.body?.trim() ? partsOf(r.body, r.bodyHTML) : [],
         inline: (r.comments?.nodes ?? []).map((c) => ({ path: c.path, line: c.line ?? c.originalLine, hunk: (c.diffHunk ?? "").split("\n").slice(-4).join("\n"), url: c.url, parts: partsOf(c.body, c.bodyHTML) })),
       })),
   ].sort((a, b) => a.at - b.at);
@@ -100,15 +100,19 @@ export async function fetchGithub(url) {
   };
 }
 
+// Trello's id for you, asked once.
+let member = null;
+const memberId = (cfg) => (member ??= ask("members/me?fields=id", cfg).then((m) => m.id).catch(() => (member = null)));
+
 const GITHUB = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+/g;
 
 export async function fetchCard(url, cfg) {
   const short = url.match(/trello\.com\/c\/([A-Za-z0-9]{8})/)?.[1];
   if (!short) throw new Error("That isn't a Trello card's URL.");
   const c = await ask(`cards/${short}?fields=name,desc,due,dueComplete,closed,labels,url,shortUrl,idShort,dateLastActivity&list=true&list_fields=name&board=true&board_fields=name&members=true&member_fields=fullName,initials&checklists=all&checklist_fields=name&attachments=true&attachment_fields=name,url,mimeType,isUpload,previews,date&actions=commentCard&actions_limit=50&action_memberCreator_fields=fullName,initials`, cfg);
-  const auth = await authHeader(cfg);
+  const [auth, me] = await Promise.all([authHeader(cfg), memberId(cfg)]);
   const blocks = [{ type: "body", id: "body", author: "", at: 0, url: c.shortUrl, parts: partsOf(c.desc || "_No description._", "", auth) }];
-  for (const a of [...(c.actions ?? [])].reverse()) blocks.push({ type: "comment", id: a.id, author: a.memberCreator?.fullName ?? "", at: at(a.date), url: `${c.shortUrl}#comment-${a.id}`, parts: partsOf(a.data?.text ?? "", "", auth) });
+  for (const a of [...(c.actions ?? [])].reverse()) blocks.push({ type: "comment", id: a.id, author: a.memberCreator?.fullName ?? "", mine: Boolean(me) && a.idMemberCreator === me, at: at(a.date), url: `${c.shortUrl}#comment-${a.id}`, parts: partsOf(a.data?.text ?? "", "", auth) });
   for (const l of c.checklists ?? []) blocks.push({ type: "checklist", id: l.id, title: l.name, items: [...(l.checkItems ?? [])].sort((x, y) => x.pos - y.pos).map((i) => ({ name: i.name, done: i.state === "complete" })) });
   for (const a of c.attachments ?? []) {
     const preview = [...(a.previews ?? [])].filter((p) => p.width <= 1600).sort((x, y) => y.width - x.width)[0];

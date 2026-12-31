@@ -22,6 +22,7 @@ import { treeContext } from "./agent-tree.js";
 import { clean, describe, duration, icon, kidStatus, menu, since, subTree, telling } from "./agent-parts.js";
 import { MARK } from "./folders.js";
 import { footer, lit } from "./ui.js";
+import { bubble } from "./bubbles.js";
 
 // A card's width at scale 1; the scales tried, biggest first (below the smallest, the cards scroll).
 const W0 = 400;
@@ -343,7 +344,7 @@ function busy(t, a, labels, k) {
 }
 
 // An agent's preview: its title first, then its update, your last prompt and Claude's latest reply
-// (three dim lines held for it while the first answer's on its way).
+// as the chat view has them (their room held while the first answer's on its way).
 function agentPanel(view, a, ctx, t, k) {
   const term = ctx.terms.get(a.address);
   const tab = ctx.tabs.get(a.tab);
@@ -388,11 +389,9 @@ function agentPanel(view, a, ctx, t, k) {
       .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11 * k).text_color(t.dim).child(duration(ctx.now - when))))
       .child(mark(t, a.status, k)))
     .when(Boolean(update), (el) => el.child(div().truncate().text_size(11.5 * k).text_color(t.dim).child(update)))
-    .when(Boolean(last?.prompt), (el) => el.child(h_flex().gap(6 * k).items_center().text_size(11.5 * k)
-      .child(div().flex_none().font_medium().text_color(t.dim).child("You"))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(last.prompt)))))
-    .when(Boolean(last?.reply), (el) => el.child(div().text_size(12 * k).line_height(`${line}px`).max_h(line * 3).overflow_hidden().text_color(t.foreground).opacity(0.82).child(plain(last.reply))))
-    .when(waiting, (el) => el.child(div().h(line * 4 + 4 * k)));
+    .when(Boolean(last?.prompt), (el) => el.child(bubble(t, { mine: true, tight: true, k }, div().text_size(11.5 * k).line_height(`${line}px`).truncate().text_color(t.muted).child(plain(last.prompt)))))
+    .when(Boolean(last?.reply), (el) => el.child(bubble(t, { tight: true, k }, div().text_size(12 * k).line_height(`${line}px`).max_h(line * 3).overflow_hidden().text_color(t.foreground).opacity(0.82).child(plain(last.reply)))))
+    .when(waiting, (el) => el.child(div().h(line * 4 + 20 * k + 4)));
 }
 
 // A PR's, issue's or card's status: a tracked PR's as the sidebar has it (prs.info), else what its

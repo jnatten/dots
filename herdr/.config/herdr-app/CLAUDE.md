@@ -72,6 +72,9 @@ color (`folderTint`): its space's folder (`shared("spaces.folder")`), else for a
 the folder whose paths hold its folder or its repo's checkout. ⌃space previews the
 selected session: `peek.js`, a jj-sessions dialog `{ peek, query, parent }` over the search, fed by
 `peek.mjs` run on the machine the session ran on, opening on the message the search found.
+Every preview of a conversation is laid out as the chat view, yours in a bubble on the right and the others'
+on the left (`bubbles.js`, copied to jj-spaces): this one, the search's pane, the exposé's agents, and the
+comments and reviews of a PR, issue or card (`mine` in `preview-data.js`: GitHub says it, Trello by your id).
 
 It also finds a session by what was said in it: `search.mjs` keeps a SQLite FTS5 index (Node's
 `node:sqlite`, 22.13 or newer) of each machine's transcripts in `~/.cache/herdr-jj-sessions.db`, a row
@@ -113,7 +116,8 @@ Space on the board (ctrl-space in the tasks list) previews the selected PR, issu
 `mods/jj-spaces/preview.js`, a jj-spaces overlay `{ preview: url, item? }` fed by
 `preview-data.js` (one GraphQL query, or Trello's card API). Its images are downloaded with
 curl (a mod's fetch has no bytes) into `jj-cache/preview` in Herdr's home, GitHub's through the
-signed URLs in `bodyHTML`, Trello's with its key and token.
+signed URLs in `bodyHTML`, Trello's with its key and token. `image()` keeps its height when it's made
+narrower, so `sips` says how big each one is and preview.js fits it to its bubble.
 
 The exposé (cmd-e, `jj-spaces.expose`, or the grid button beside the sidebar's filter; again closes it,
 `shared("expose.open")`) lays every space the sidebar lists out as a card; cmd-shift-e

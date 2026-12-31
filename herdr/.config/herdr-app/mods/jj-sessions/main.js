@@ -36,6 +36,7 @@ import { moveInit, moveRender } from "./move.js";
 import { reviewInit, reviewRender } from "./review.js";
 import { peekInit, peekRender } from "./peek.js";
 import { HEAD, ROW, footer, rowFrame, searchBar, sectionHead } from "./ui.js";
+import { bubble } from "./bubbles.js";
 
 const LIST = 440;
 const ROW_TWO = 46;
@@ -759,7 +760,7 @@ export default class Sessions extends View {
   }
 
   // Beside the list: the selected session's found message between the prompt that led to it and
-  // Claude's reply after it (search.mjs context), its words marked; with no message found, how
+  // Claude's reply after it (search.mjs context), laid out as the chat view, its words marked; with no message found, how
   // it opened and its latest prompt and reply. Another kind of result says what it is.
   previewPane(t, selected, height) {
     const pane = v_flex().flex_1().min_w(0).h(height).border_l_1().border_color(t.border);
@@ -784,13 +785,10 @@ export default class Sessions extends View {
       const src = code ? `\`\`\`\n${r.text.replaceAll("```", "ʼʼʼ")}\n\`\`\`` : r.text;
       let text = TextView.markdown(`sp-${s.id}-${r.seq}`, src).raw_html(false).selectable(true).text_size(12.5).text_color(t.foreground);
       for (const [a, b] of r.marks) text = text.highlight_range(a + shift, b + shift, mark);
-      return v_flex().id(`sp-b-${s.id}-${r.seq}`).flex_none().p(10).gap(5).rounded(8).border_1()
-        .border_color(fd && r.seq === fd.seq ? t.accent : t.border)
-        .bg(r.who === "you" ? t.raised : t.background)
-        .child(h_flex().gap(6).text_size(11.5).text_color(t.dim)
-          .child(div().font_semibold().text_color(t.foreground).child(WHO[r.who] ?? ""))
-          .child(div().child(r.at ? `${ago(r.at)} ago` : "")))
-        .child(text);
+      const when = r.at ? `${ago(r.at)} ago` : null;
+      return bubble(t, { mine: r.who === "you", on: Boolean(fd) && r.seq === fd.seq, note: code ? null : when }, code
+        ? v_flex().gap(6).child(div().text_size(11.5).text_color(t.dim).child([WHO[r.who], when].filter(Boolean).join(" · "))).child(text)
+        : text).id(`sp-b-${s.id}-${r.seq}`);
     };
     return pane
       .child(head(s.title, line, linksFor(s)))

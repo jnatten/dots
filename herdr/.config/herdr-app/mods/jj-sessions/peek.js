@@ -1,6 +1,7 @@
 // Quick Look at a Claude session (⌃space in the session search): its title, branches, PRs and
 // issues, folder and age, then its conversation (peek.mjs, run where the session ran) a block at
-// a time: your prompts, Claude's replies, and each run of tool calls as one line (t lists them).
+// a time, laid out as the chat view (bubbles.js): your prompts on the right, Claude's replies on the left,
+// and each run of tool calls as one line (t lists them).
 // j/k pick a block, ↵ resumes the session (goes to it while it runs), space or esc close.
 // A jj-sessions overlay with props { peek, query, parent }: peek is the search's row (with snip,
 // the start of the message its transcript was found by, whose block is picked first), query what
@@ -12,6 +13,7 @@ import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
 import { props, closeOverlay, settings, shared, run } from "herdr";
 import { ago, label, facts, keyOf, linksFor, script } from "./sessions.js";
 import { GH, openUrl } from "./tasks.js";
+import { broken, bubble } from "./bubbles.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -35,7 +37,7 @@ function blocksOf(data) {
   const first = data.total - data.turns.length;
   return data.turns.flatMap((turn, i) => [
     ...(turn.prompt ? [{ key: `${first + i}`, kind: "prompt", at: turn.at, text: turn.prompt }] : []),
-    ...turn.steps.map((step, j) => (step.md ? { key: `${first + i}-${j}`, kind: "md", text: step.md, lead: !turn.steps.slice(0, j).some((s) => s.md) } : { key: `${first + i}-${j}`, kind: "tools", tools: step.tools })),
+    ...turn.steps.map((step, j) => (step.md ? { key: `${first + i}-${j}`, kind: "md", text: step.md } : { key: `${first + i}-${j}`, kind: "tools", tools: step.tools })),
   ]);
 }
 
@@ -103,7 +105,8 @@ function go(view, cx, here, bringIt) {
 function toolsLine(view, b, on, t) {
   const counts = {};
   for (const c of b.tools) counts[c.name] = (counts[c.name] ?? 0) + 1;
-  const summary = Object.entries(counts).sort((a, z) => z[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · ");
+  const names = Object.entries(counts).sort((a, z) => z[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · ");
+  const one = b.tools.length === 1 ? b.tools[0] : null;
   const mono = settings()?.font_family ?? "Menlo";
   return v_flex()
     .id(`pk-${b.key}`)
@@ -115,8 +118,8 @@ function toolsLine(view, b, on, t) {
     .when(on, (el) => el.bg(t.selected))
     .child(h_flex().gap(8).items_center().text_size(12).text_color(t.dim)
       .child(svg(ICON(view.tools ? "chevron-down" : "chevron-right")).flex_none().size(11).text_color(t.dim))
-      .child(div().flex_none().child(`${b.tools.length} tool call${b.tools.length === 1 ? "" : "s"}`))
-      .child(div().flex_1().min_w(0).truncate().child(summary)))
+      .child(div().flex_none().text_color(t.muted).child(!one ? `${b.tools.length} tool calls` : one.name === "Bash" ? "Ran a command" : names))
+      .child(div().flex_1().min_w(0).truncate().child(one ? one.what : names)))
     .when(view.tools, (el) => el.children([
       ...b.tools.slice(0, LIST).map((c) => h_flex().pl(19).gap(8).text_size(11.5).text_color(t.muted)
         .child(div().flex_none().font_family(mono).child(c.name))
@@ -127,14 +130,10 @@ function toolsLine(view, b, on, t) {
 
 function blockEl(view, b, on, t) {
   if (b.kind === "tools") return toolsLine(view, b, on, t);
-  const card = v_flex().id(`pk-${b.key}`).flex_none().p(12).gap(6).rounded(8).border_1().border_color(on ? t.accent : t.border);
-  if (b.kind === "prompt")
-    return card.bg(t.raised)
-      .child(h_flex().gap(6).text_size(11.5).text_color(t.dim).child(div().font_semibold().text_color(t.foreground).child("You")).child(div().child(b.at ? `${ago(b.at)} ago` : "")))
-      .child(div().text_color(t.foreground).child(b.text));
-  return card.bg(t.background)
-    .when(b.lead, (el) => el.child(div().text_size(11.5).font_semibold().text_color(t.foreground).child("Claude")))
-    .child(TextView.markdown(`pk-md-${b.key}`, b.text).selectable(true).text_size(13).text_color(t.foreground));
+  const mine = b.kind === "prompt";
+  return bubble(t, { mine, on, note: mine && b.at ? `${ago(b.at)} ago` : null }, mine
+    ? div().line_height("20px").text_color(t.foreground).child(b.text)
+    : TextView.markdown(`pk-md-${b.key}`, broken(b.text)).selectable(true).text_size(13).line_height("21px").text_color(t.foreground)).id(`pk-${b.key}`);
 }
 
 function header(view, s, data, t) {
