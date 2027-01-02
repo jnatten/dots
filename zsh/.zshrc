@@ -53,7 +53,6 @@ alias gds='git dft --staged'
 alias gdds='git diff --staged'
 alias gco='git checkout'
 alias gcm='git checkout master'
-alias ls='eza'
 alias kc='kubie ctx'
 alias kn='kubie ns'
 alias k='kubectl'
@@ -66,6 +65,8 @@ export PATH="/usr/local/opt/libpq/bin:$PATH"
 if [[ -z $CLAUDECODE ]]; then
   source ~/.zoxiderc
   alias cd='z'
+  # eza reads the names to list from stdin when that's not a terminal, so without a path it lists nothing there.
+  alias ls='eza'
 fi
 alias cat='bat'
 
