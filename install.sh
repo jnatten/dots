@@ -3,7 +3,7 @@
 GIT_ROOT=$(git rev-parse --show-toplevel)
 cd $GIT_ROOT
 
-for pkg in `eza -D`; do
+for pkg in `eza -D .`; do
   echo "Do you wish to install this $pkg?"
   select yn in "Yes" "No"; do
       case $yn in
